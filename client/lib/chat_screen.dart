@@ -16,13 +16,13 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   late final ChatApi _api = widget.api ?? ChatApi();
-
   final TextEditingController _controller = TextEditingController();
 
   _ChatUiState _state = _ChatUiState.idle;
   String? _reply;
   String? _source;
   String? _error;
+  bool _simulateFailure = false;
 
   @override
   void dispose() {
@@ -50,7 +50,10 @@ class _ChatScreenState extends State<ChatScreen> {
     });
 
     try {
-      final result = await _api.sendMessage(message);
+      final result = await _api.sendMessage(
+        message,
+        fail: _simulateFailure,
+      );
       if (!mounted) return;
       setState(() {
         _state = _ChatUiState.success;
@@ -97,7 +100,16 @@ class _ChatScreenState extends State<ChatScreen> {
               enabled: _state != _ChatUiState.loading,
               onSubmitted: (_) => _send(),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Simulate server failure (?fail=true)'),
+              value: _simulateFailure,
+              onChanged: _state == _ChatUiState.loading
+                  ? null
+                  : (value) => setState(() => _simulateFailure = value),
+            ),
+            const SizedBox(height: 8),
             FilledButton(
               onPressed: _state == _ChatUiState.loading ? null : _send,
               child: const Text('Send'),
@@ -131,9 +143,19 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         );
       case _ChatUiState.error:
-        return Text(
-          _error ?? 'Unknown error',
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _error ?? 'Unknown error',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: _send,
+              child: const Text('Retry'),
+            ),
+          ],
         );
     }
   }

@@ -10,7 +10,7 @@ class ChatResult {
 }
 
 class ChatApi {
-  ChatApi({Dio? dio, String? baseUrl})
+  ChatApi({Dio? dio, String? baseUrl, this.maxAttempts = 2})
       : _dio = dio ??
             Dio(
               BaseOptions(
@@ -22,12 +22,40 @@ class ChatApi {
             );
 
   final Dio _dio;
+  final int maxAttempts;
 
-  Future<ChatResult> sendMessage(String message) async {
+  String get _baseUrl {
+    final value = _dio.options.baseUrl;
+    return value.isEmpty ? apiBaseUrl : value;
+  }
+
+  Future<ChatResult> sendMessage(
+    String message, {
+    bool fail = false,
+  }) async {
+    Object? lastError;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await _sendOnce(message, fail: fail);
+      } on ChatApiException catch (error) {
+        lastError = error;
+        final canRetry = error.retryable && attempt < maxAttempts;
+        if (!canRetry) {
+          rethrow;
+        }
+      }
+    }
+
+    throw lastError ?? const ChatApiException('Request failed.');
+  }
+
+  Future<ChatResult> _sendOnce(String message, {required bool fail}) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/chat',
         data: {'message': message},
+        queryParameters: fail ? const {'fail': 'true'} : null,
       );
 
       final data = response.data;
@@ -43,8 +71,22 @@ class ChatApi {
 
       return ChatResult(reply: reply, source: source);
     } on DioException catch (error) {
-      throw ChatApiException(_describeDioError(error));
+      throw ChatApiException(
+        _describeDioError(error),
+        retryable: _isRetryable(error),
+      );
     }
+  }
+
+  bool _isRetryable(DioException error) {
+    final status = error.response?.statusCode;
+    if (status != null) {
+      return status >= 500;
+    }
+    return error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.connectionError;
   }
 
   String _describeDioError(DioException error) {
@@ -61,16 +103,17 @@ class ChatApi {
       return 'Request timed out. Is the API running?';
     }
     if (error.type == DioExceptionType.connectionError) {
-      return 'Could not connect to $apiBaseUrl. Is the API running?';
+      return 'Could not connect to $_baseUrl. Is the API running?';
     }
     return 'Network error: ${error.message ?? error.type.name}';
   }
 }
 
 class ChatApiException implements Exception {
-  const ChatApiException(this.message);
+  const ChatApiException(this.message, {this.retryable = false});
 
   final String message;
+  final bool retryable;
 
   @override
   String toString() => message;

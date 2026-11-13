@@ -1,17 +1,40 @@
 # python_ai_client
 
-A new Flutter project.
+Flutter client for the local `python-ai` mock chat API.
 
-## Getting Started
+## What it does
 
-This project is a starting point for a Flutter application.
+- Posts `{ "message": "..." }` to `POST /chat` with [`dio`](https://pub.dev/packages/dio)
+- Shows loading, success, and handled error states
+- Optionally sends `?fail=true` to practice simulated server failures
+- Retries once automatically on connection / 5xx errors, and exposes a Retry button in the UI
 
-A few resources to get you started if this is your first Flutter project:
+## Base URL
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+| Target | Base URL |
+| --- | --- |
+| Android emulator | `http://10.0.2.2:8000` |
+| Desktop / Chrome / iOS simulator | `http://127.0.0.1:8000` |
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Override at run time:
+
+```bash
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000
+```
+
+## Run
+
+Start the API from the repo root, then:
+
+```bash
+flutter pub get
+flutter run
+```
+
+## Tests
+
+```bash
+flutter test
+```
+
+Chat API tests use a mocked Dio adapter and do not require the backend to be running.
