@@ -58,3 +58,36 @@ traces/
 otel-data/
 coverage.xml
 .nyc_output/
+
+# Flutter / Dart
+client/.dart_tool/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/.packages
+client/.pub-cache/
+client/.pub/
+client/build/
+client/**/*.iml
+client/.idea/
+client/android/.gradle/
+client/android/local.properties
+client/android/**/GeneratedPluginRegistrant.*
+client/ios/Flutter/Flutter.framework
+client/ios/Flutter/Flutter.podspec
+client/ios/Flutter/Generated.xcconfig
+client/ios/Flutter/ephemeral/
+client/ios/Flutter/app.flx
+client/ios/Flutter/app.zip
+client/ios/Flutter/flutter_assets/
+client/ios/Flutter/flutter_export_environment.sh
+client/ios/ServiceDefinitions.json
+client/ios/Runner/GeneratedPluginRegistrant.*
+client/macos/Flutter/ephemeral/
+client/linux/flutter/ephemeral/
+client/windows/flutter/ephemeral/
+*.iml
+
+# Private local notes (slice 4)
+.private/
+PRIVATE_LOG.md
+private-log.md
