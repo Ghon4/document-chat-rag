@@ -5,11 +5,13 @@ speaks the same protocol only needs different LLM_* settings; a provider with a
 different protocol needs another class like this one.
 """
 
+import json
 import logging
 import math
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -49,6 +51,29 @@ class _Choice(BaseModel):
 class _Completion(BaseModel):
     choices: list[_Choice] = Field(min_length=1)
     usage: _Usage | None = None
+
+
+class _Delta(BaseModel):
+    content: str | None = None
+
+
+class _StreamChoice(BaseModel):
+    delta: _Delta = _Delta()
+    finish_reason: str | None = None
+
+
+class _StreamChunk(BaseModel):
+    choices: list[_StreamChoice]
+
+
+@dataclass
+class _Sent:
+    """Result of the initial request: either a response or the failure to report."""
+
+    attempts: int
+    status: int | None
+    response: httpx.Response | None = None
+    failure: LLMError | None = None
 
 
 def _random_jitter() -> float:
@@ -100,64 +125,166 @@ class GeminiProvider(LLMProvider):
         self._total_limit = settings.timeout_seconds * 2
 
     def complete(self, message: str) -> str:
-        settings = self._settings
-        if not settings.api_key:
-            raise ProviderNotConfigured("The language model is not configured.")
-
-        url = f"{settings.base_url.rstrip('/')}/chat/completions"
-        headers = {"Authorization": f"Bearer {settings.api_key}"}
-        payload = {
-            "model": settings.model,
-            "messages": [{"role": "user", "content": message}],
-        }
+        self._require_key()
+        payload = self._payload(message)
 
         started = time.monotonic()
         deadline = started + self._total_limit
+
+        with httpx.Client(transport=self._transport) as client:
+            sent = self._send_with_retries(client, payload, deadline, stream=False)
+
+        if sent.response is None:
+            self._log("llm call failed", started, sent.attempts, status=sent.status)
+            assert sent.failure is not None
+            raise sent.failure
+        return self._read_reply(sent.response, started, sent.attempts)
+
+    def stream(self, message: str) -> Iterator[str]:
+        # Checked here, not inside the generator, so a missing key is reported
+        # before the caller starts a streaming response.
+        self._require_key()
+        return self._stream(self._payload(message) | {"stream": True})
+
+    def _stream(self, payload: dict[str, object]) -> Iterator[str]:
+        started = time.monotonic()
+        deadline = started + self._total_limit
+        deltas = 0
+
+        with httpx.Client(transport=self._transport) as client:
+            sent = self._send_with_retries(client, payload, deadline, stream=True)
+            if sent.response is None:
+                self._log(
+                    "llm stream failed",
+                    started,
+                    sent.attempts,
+                    status=sent.status,
+                    deltas=0,
+                )
+                assert sent.failure is not None
+                raise sent.failure
+
+            response = sent.response
+            try:
+                for text in self._read_deltas(response, deadline):
+                    deltas += 1
+                    yield text
+            except LLMError:
+                self._log("llm stream failed", started, sent.attempts, deltas=deltas)
+                raise
+            except GeneratorExit:
+                self._log("llm stream closed", started, sent.attempts, deltas=deltas)
+                raise
+            else:
+                self._log("llm stream ok", started, sent.attempts, deltas=deltas)
+            finally:
+                response.close()
+
+    def _require_key(self) -> None:
+        if not self._settings.api_key:
+            raise ProviderNotConfigured("The language model is not configured.")
+
+    def _payload(self, message: str) -> dict[str, object]:
+        return {
+            "model": self._settings.model,
+            "messages": [{"role": "user", "content": message}],
+        }
+
+    def _send_with_retries(
+        self,
+        client: httpx.Client,
+        payload: dict[str, object],
+        deadline: float,
+        *,
+        stream: bool,
+    ) -> _Sent:
+        """Send the request, retrying failures that are worth another try.
+
+        With stream=True a successful response is returned with its body unread;
+        the caller must close it.
+        """
+        settings = self._settings
+        url = f"{settings.base_url.rstrip('/')}/chat/completions"
+        headers = {"Authorization": f"Bearer {settings.api_key}"}
         attempts = 0
         status: int | None = None
 
-        with httpx.Client(transport=self._transport) as client:
-            while True:
-                attempts += 1
-                retry_after: float | None = None
-                timeout = min(settings.timeout_seconds, deadline - time.monotonic())
+        while True:
+            attempts += 1
+            retry_after: float | None = None
+            timeout = min(settings.timeout_seconds, deadline - time.monotonic())
+            try:
+                request = client.build_request(
+                    "POST",
+                    url,
+                    json=payload,
+                    headers=headers,
+                    timeout=timeout,
+                )
+                response = client.send(request, stream=stream)
+            except httpx.TimeoutException:
+                failure: LLMError = ProviderTimeout(
+                    "The language model took too long to answer.",
+                )
+            except httpx.NetworkError:
+                failure = ProviderError("Could not reach the language model.")
+            except httpx.HTTPError:
+                # Not worth retrying, for example a bad base URL.
+                failure = ProviderError("Could not reach the language model.")
+                break
+            else:
+                status = response.status_code
+                if response.is_success:
+                    return _Sent(attempts, status, response=response)
+                failure = _error_for_status(status)
+                retry_after = _retry_after_seconds(response)
+                response.close()
+                if status != 429 and status < 500:
+                    break
+
+            if attempts > MAX_RETRIES:
+                break
+            delay = BASE_DELAY_SECONDS * 2 ** (attempts - 1) + self._jitter()
+            if retry_after is not None:
+                delay = max(delay, retry_after)
+            if delay >= deadline - time.monotonic():
+                break
+            self._sleep(delay)
+
+        return _Sent(attempts, status, failure=failure)
+
+    def _read_deltas(self, response: httpx.Response, deadline: float) -> Iterator[str]:
+        """Yield the text of each delta in a streamed chat completion."""
+        finished = False
+        try:
+            for line in response.iter_lines():
+                if time.monotonic() > deadline:
+                    raise ProviderTimeout("The language model took too long to answer.")
+                if not line.startswith("data:"):
+                    # Blank separators, comments and other SSE fields.
+                    continue
+                data = line[len("data:"):].strip()
+                if data == "[DONE]":
+                    finished = True
+                    break
                 try:
-                    response = client.post(
-                        url,
-                        json=payload,
-                        headers=headers,
-                        timeout=timeout,
-                    )
-                except httpx.TimeoutException:
-                    failure: LLMError = ProviderTimeout(
-                        "The language model took too long to answer.",
-                    )
-                except httpx.NetworkError:
-                    failure = ProviderError("Could not reach the language model.")
-                except httpx.HTTPError:
-                    # Not worth retrying, for example a bad base URL.
-                    failure = ProviderError("Could not reach the language model.")
-                    break
-                else:
-                    status = response.status_code
-                    if response.is_success:
-                        return self._read_reply(response, started, attempts)
-                    failure = _error_for_status(status)
-                    if status != 429 and status < 500:
-                        break
-                    retry_after = _retry_after_seconds(response)
+                    chunk = _StreamChunk.model_validate(json.loads(data))
+                except (ValueError, ValidationError):
+                    raise ProviderError(
+                        "The language model returned an unreadable reply.",
+                    ) from None
+                for choice in chunk.choices:
+                    if choice.finish_reason:
+                        finished = True
+                    if choice.delta.content:
+                        yield choice.delta.content
+        except httpx.TimeoutException:
+            raise ProviderTimeout("The language model took too long to answer.") from None
+        except httpx.HTTPError:
+            raise ProviderError("The connection to the language model was lost.") from None
 
-                if attempts > MAX_RETRIES:
-                    break
-                delay = BASE_DELAY_SECONDS * 2 ** (attempts - 1) + self._jitter()
-                if retry_after is not None:
-                    delay = max(delay, retry_after)
-                if delay >= deadline - time.monotonic():
-                    break
-                self._sleep(delay)
-
-        self._log("llm call failed", started, attempts, status=status)
-        raise failure
+        if not finished:
+            raise ProviderError("The language model stopped before finishing its reply.")
 
     def _read_reply(
         self,
@@ -185,7 +312,7 @@ class GeminiProvider(LLMProvider):
     def _log(self, event: str, started: float, attempts: int, **fields: int | None) -> None:
         latency_ms = round((time.monotonic() - started) * 1000)
         extra = " ".join(f"{name}={value}" for name, value in fields.items())
-        level = logging.INFO if event == "llm call ok" else logging.WARNING
+        level = logging.INFO if event.endswith(" ok") else logging.WARNING
         logger.log(
             level,
             "%s model=%s latency_ms=%d attempts=%d %s",

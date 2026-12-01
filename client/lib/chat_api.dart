@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'config.dart';
@@ -7,6 +9,32 @@ class ChatResult {
 
   final String reply;
   final String source;
+}
+
+/// One event from POST /chat/stream.
+sealed class ChatStreamEvent {
+  const ChatStreamEvent();
+}
+
+/// The next piece of the reply.
+class ChatStreamDelta extends ChatStreamEvent {
+  const ChatStreamDelta(this.text);
+
+  final String text;
+}
+
+/// The reply is complete. Always the last event of a successful stream.
+class ChatStreamDone extends ChatStreamEvent {
+  const ChatStreamDone(this.source);
+
+  final String source;
+}
+
+/// The stream failed. Always the last event of a failed stream.
+class ChatStreamError extends ChatStreamEvent {
+  const ChatStreamError(this.message);
+
+  final String message;
 }
 
 class ChatApi {
@@ -48,6 +76,118 @@ class ChatApi {
     }
 
     throw lastError ?? const ChatApiException('Request failed.');
+  }
+
+  /// Sends [message] to POST /chat/stream and yields the reply as it arrives.
+  ///
+  /// The stream always ends with either [ChatStreamDone] or [ChatStreamError].
+  /// Failures never throw: a server error event, an HTTP or network failure,
+  /// or a connection that closes before `done` all come out as an error event.
+  /// There is no retry here, because a half-shown reply cannot be restarted.
+  Stream<ChatStreamEvent> streamMessage(
+    String message, {
+    bool fail = false,
+  }) async* {
+    final Response<ResponseBody> response;
+    try {
+      response = await _dio.post<ResponseBody>(
+        '/chat/stream',
+        data: {'message': message},
+        queryParameters: fail ? const {'fail': 'true'} : null,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: const {'Accept': 'text/event-stream'},
+          // The server may spend a while retrying before the first delta.
+          receiveTimeout: const Duration(seconds: 45),
+        ),
+      );
+    } on DioException catch (error) {
+      yield ChatStreamError(_describeDioError(error));
+      return;
+    }
+
+    final body = response.data;
+    if (body == null) {
+      yield const ChatStreamError('Empty response from server.');
+      return;
+    }
+
+    try {
+      await for (final data in _sseData(body.stream)) {
+        final event = _decodeStreamEvent(data);
+        if (event == null) continue;
+        yield event;
+        if (event is! ChatStreamDelta) return;
+      }
+    } on FormatException {
+      yield const ChatStreamError('Unexpected response from server.');
+      return;
+    } on DioException catch (error) {
+      yield ChatStreamError(_describeDioError(error));
+      return;
+    } catch (_) {
+      yield const ChatStreamError('The connection to the server was lost.');
+      return;
+    }
+
+    yield const ChatStreamError('The reply ended before it was finished.');
+  }
+
+  /// Splits a byte stream into the `data:` payload of each SSE event.
+  ///
+  /// Bytes are decoded as UTF-8 in chunks, so a character split across two
+  /// network chunks is handled. An event only counts once its blank line has
+  /// arrived; a partial event at the end of the stream is dropped.
+  Stream<String> _sseData(Stream<List<int>> bytes) async* {
+    var buffer = '';
+    await for (final text in utf8.decoder.bind(bytes)) {
+      buffer = (buffer + text).replaceAll('\r\n', '\n');
+      var end = buffer.indexOf('\n\n');
+      while (end != -1) {
+        final block = buffer.substring(0, end);
+        buffer = buffer.substring(end + 2);
+        final data = _dataOf(block);
+        if (data != null) yield data;
+        end = buffer.indexOf('\n\n');
+      }
+    }
+  }
+
+  String? _dataOf(String block) {
+    final lines = <String>[];
+    for (final line in block.split('\n')) {
+      if (!line.startsWith('data:')) continue;
+      final value = line.substring('data:'.length);
+      lines.add(value.startsWith(' ') ? value.substring(1) : value);
+    }
+    return lines.isEmpty ? null : lines.join('\n');
+  }
+
+  /// Returns null for event types this client does not know about.
+  ChatStreamEvent? _decodeStreamEvent(String data) {
+    final json = jsonDecode(data);
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('Event is not an object.');
+    }
+    switch (json['type']) {
+      case 'delta':
+        final text = json['text'];
+        if (text is! String) throw const FormatException('Delta has no text.');
+        return ChatStreamDelta(text);
+      case 'done':
+        final source = json['source'];
+        if (source is! String) {
+          throw const FormatException('Done has no source.');
+        }
+        return ChatStreamDone(source);
+      case 'error':
+        final message = json['message'];
+        return ChatStreamError(
+          message is String ? message : 'The reply failed.',
+        );
+      default:
+        return null;
+    }
   }
 
   Future<ChatResult> _sendOnce(String message, {required bool fail}) async {

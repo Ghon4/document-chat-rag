@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'chat_api.dart';
 import 'config.dart';
 
-enum _ChatUiState { idle, loading, success, error }
+enum _ChatUiState { idle, loading, streaming, success, error }
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.api});
@@ -49,31 +49,55 @@ class _ChatScreenState extends State<ChatScreen> {
       _source = null;
     });
 
+    var finished = false;
     try {
-      final result = await _api.sendMessage(
+      await for (final event in _api.streamMessage(
         message,
         fail: _simulateFailure,
-      );
-      if (!mounted) return;
-      setState(() {
-        _state = _ChatUiState.success;
-        _reply = result.reply;
-        _source = result.source;
-      });
+      )) {
+        if (!mounted) return;
+        switch (event) {
+          case ChatStreamDelta(:final text):
+            setState(() {
+              _state = _ChatUiState.streaming;
+              _reply = (_reply ?? '') + text;
+            });
+          case ChatStreamDone(:final source):
+            finished = true;
+            setState(() {
+              _state = _ChatUiState.success;
+              _source = source;
+            });
+          case ChatStreamError(:final message):
+            _showError(message);
+            return;
+        }
+      }
     } on ChatApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _state = _ChatUiState.error;
-        _error = error.message;
-      });
+      _showError(error.message);
+      return;
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _state = _ChatUiState.error;
-        _error = 'Something went wrong. Please try again.';
-      });
+      _showError('Something went wrong. Please try again.');
+      return;
+    }
+
+    if (!finished) {
+      _showError('The reply ended before it was finished.');
     }
   }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _state = _ChatUiState.error;
+      _error = message;
+      _reply = null;
+      _source = null;
+    });
+  }
+
+  bool get _busy =>
+      _state == _ChatUiState.loading || _state == _ChatUiState.streaming;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +121,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 labelText: 'Message',
                 border: OutlineInputBorder(),
               ),
-              enabled: _state != _ChatUiState.loading,
+              enabled: !_busy,
               onSubmitted: (_) => _send(),
             ),
             const SizedBox(height: 8),
@@ -105,17 +129,19 @@ class _ChatScreenState extends State<ChatScreen> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Simulate server failure (?fail=true)'),
               value: _simulateFailure,
-              onChanged: _state == _ChatUiState.loading
+              onChanged: _busy
                   ? null
                   : (value) => setState(() => _simulateFailure = value),
             ),
             const SizedBox(height: 8),
             FilledButton(
-              onPressed: _state == _ChatUiState.loading ? null : _send,
+              onPressed: _busy ? null : _send,
               child: const Text('Send'),
             ),
             const SizedBox(height: 24),
-            Expanded(child: _buildStatus(context)),
+            Expanded(
+              child: SingleChildScrollView(child: _buildStatus(context)),
+            ),
           ],
         ),
       ),
@@ -128,6 +154,15 @@ class _ChatScreenState extends State<ChatScreen> {
         return const Text('Send a message to talk to the mock API.');
       case _ChatUiState.loading:
         return const Center(child: CircularProgressIndicator());
+      case _ChatUiState.streaming:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Reply', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Text(_reply ?? ''),
+          ],
+        );
       case _ChatUiState.success:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

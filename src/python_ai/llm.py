@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -35,6 +36,15 @@ class LLMProvider(ABC):
     @abstractmethod
     def complete(self, message: str) -> str:
         """Send one user message to the model and return its text reply."""
+
+    @abstractmethod
+    def stream(self, message: str) -> Iterator[str]:
+        """Send one user message and yield the reply in pieces, in order.
+
+        ProviderNotConfigured is raised by the call itself, before anything is
+        sent. Every other failure is raised while the iterator is consumed. A
+        failure after the first piece is final: the reply is never restarted.
+        """
 
 
 class _Reply(BaseModel):
