@@ -32,10 +32,6 @@ Thumbs.db
 *.swo
 
 # Local editor / tooling directories
-.cursor/
-.cursorignore
-.cursorrules
-.cursor-server/
 .vscode/
 .idea/
 *.code-workspace
