@@ -1,4 +1,4 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
 *.pyo
@@ -11,6 +11,7 @@ wheels/
 .mypy_cache/
 .ruff_cache/
 .coverage
+coverage.xml
 htmlcov/
 .tox/
 .nox/
@@ -30,30 +31,9 @@ ENV/
 Thumbs.db
 *.swp
 *.swo
-
-# Local editor / tooling directories
 .vscode/
 .idea/
 *.code-workspace
-.claude/
-.codex/
-.windsurf/
-.continue/
-
-# Local telemetry / debug artifacts
-.agent/
-.agents/
-agent-transcripts/
-cloud-agent-transcripts/
-*.trace
-*.trace.json
-*.trace.jsonl
-trace.json
-traces/
-.otel/
-otel-data/
-coverage.xml
-.nyc_output/
 
 # Flutter / Dart
 client/.dart_tool/
@@ -83,7 +63,7 @@ client/linux/flutter/ephemeral/
 client/windows/flutter/ephemeral/
 *.iml
 
-# Private local notes (slice 4)
+# Local notes
 .private/
 PRIVATE_LOG.md
 private-log.md
