@@ -1,6 +1,6 @@
-from typing import Literal
-
 from pydantic import BaseModel, Field, field_validator
+
+from python_ai.llm import Source
 
 
 class ChatRequest(BaseModel):
@@ -17,4 +17,4 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
-    source: Literal["mock"] = "mock"
+    source: Source
