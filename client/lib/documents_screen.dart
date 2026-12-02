@@ -4,6 +4,7 @@ import 'ask_models.dart';
 import 'chat_api.dart';
 import 'config.dart';
 import 'error_state.dart';
+import 'page_body.dart';
 
 enum _DocumentsState { loading, loaded, error }
 
@@ -63,10 +64,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Documents')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: _buildBody(context),
-      ),
+      body: PageBody(child: _buildBody(context)),
     );
   }
 

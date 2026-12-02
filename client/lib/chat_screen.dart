@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'chat_api.dart';
 import 'config.dart';
+import 'page_body.dart';
+import 'theme.dart';
 
 enum _ChatUiState { idle, loading, streaming, success, error }
 
@@ -103,8 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Mock chat')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      body: PageBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -112,19 +113,16 @@ class _ChatScreenState extends State<ChatScreen> {
               'API: $apiBaseUrl',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _controller,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Message',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Message'),
               enabled: !_busy,
               onSubmitted: (_) => _send(),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Simulate server failure (?fail=true)'),
@@ -133,12 +131,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   ? null
                   : (value) => setState(() => _simulateFailure = value),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             FilledButton(
               onPressed: _busy ? null : _send,
               child: const Text('Send'),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.lg),
             Expanded(
               child: SingleChildScrollView(child: _buildStatus(context)),
             ),
@@ -149,32 +147,34 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
     switch (_state) {
       case _ChatUiState.idle:
-        return const Text('Send a message to talk to the mock API.');
+        return Text(
+          'Send a message to talk to the mock API.',
+          style: textTheme.bodyLarge,
+        );
       case _ChatUiState.loading:
         return const Center(child: CircularProgressIndicator());
       case _ChatUiState.streaming:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Reply', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(_reply ?? ''),
+            Text('Reply', style: textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.sm),
+            Text(_reply ?? '', style: textTheme.bodyLarge),
           ],
         );
       case _ChatUiState.success:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Reply', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(_reply ?? ''),
-            const SizedBox(height: 12),
-            Text(
-              'Source: ${_source ?? ''}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text('Reply', style: textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.sm),
+            Text(_reply ?? '', style: textTheme.bodyLarge),
+            const SizedBox(height: AppSpacing.md),
+            Text('Source: ${_source ?? ''}', style: textTheme.bodySmall),
           ],
         );
       case _ChatUiState.error:
@@ -183,9 +183,11 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             Text(
               _error ?? 'Unknown error',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             OutlinedButton(
               onPressed: _send,
               child: const Text('Retry'),

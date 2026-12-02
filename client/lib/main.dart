@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home_shell.dart';
+import 'theme.dart';
 
 void main() {
   runApp(const PythonAiClientApp());
@@ -13,10 +14,10 @@ class PythonAiClientApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'python-ai client',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
+      debugShowCheckedModeBanner: false,
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: ThemeMode.system,
       home: const HomeShell(),
     );
   }

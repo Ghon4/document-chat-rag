@@ -4,6 +4,8 @@ import 'ask_models.dart';
 import 'chat_api.dart';
 import 'config.dart';
 import 'error_state.dart';
+import 'page_body.dart';
+import 'theme.dart';
 
 enum _AskState { idle, loading, answer, refusal, error }
 
@@ -94,8 +96,7 @@ class _AskScreenState extends State<AskScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Ask your documents')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      body: PageBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -103,7 +104,7 @@ class _AskScreenState extends State<AskScreen> {
               'Asking as ${widget.user} on $apiBaseUrl',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _controller,
               minLines: 2,
@@ -111,17 +112,16 @@ class _AskScreenState extends State<AskScreen> {
               enabled: !_busy,
               decoration: InputDecoration(
                 labelText: 'Question',
-                border: const OutlineInputBorder(),
                 errorText: _inputError,
               ),
               onSubmitted: (_) => _onSubmit(),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             FilledButton(
               onPressed: _busy ? null : _onSubmit,
               child: const Text('Ask question'),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.lg),
             Expanded(
               child: SingleChildScrollView(child: _buildResult(context)),
             ),
@@ -134,7 +134,10 @@ class _AskScreenState extends State<AskScreen> {
   Widget _buildResult(BuildContext context) {
     switch (_state) {
       case _AskState.idle:
-        return const Text('Ask a question about your documents.');
+        return Text(
+          'Ask a question about your documents.',
+          style: Theme.of(context).textTheme.bodyLarge,
+        );
       case _AskState.loading:
         return const Center(child: CircularProgressIndicator());
       case _AskState.answer:
@@ -155,9 +158,9 @@ class _AskScreenState extends State<AskScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Answer', style: textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Text(response.answer),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.sm),
+        Text(response.answer, style: textTheme.bodyLarge),
+        const SizedBox(height: AppSpacing.md),
         Text('Sources', style: textTheme.titleMedium),
         for (final citation in response.sources)
           ListTile(
@@ -180,18 +183,19 @@ class _RefusalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
       key: const Key('refusal-card'),
       color: colors.surfaceContainerHighest,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(Icons.info_outline, color: colors.onSurfaceVariant),
-            const SizedBox(width: 12),
-            Expanded(child: Text(text)),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: Text(text, style: theme.textTheme.bodyLarge)),
           ],
         ),
       ),
@@ -211,18 +215,23 @@ class _ChunkSheet extends StatelessWidget {
     return SafeArea(
       child: SingleChildScrollView(
         key: const Key('chunk-sheet'),
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.md,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(citation.source, style: textTheme.titleMedium),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               'Chunk ${citation.chunkIndex}',
               style: textTheme.bodySmall,
             ),
-            const SizedBox(height: 12),
-            Text(citation.content),
+            const SizedBox(height: AppSpacing.md),
+            Text(citation.content, style: textTheme.bodyLarge),
           ],
         ),
       ),
