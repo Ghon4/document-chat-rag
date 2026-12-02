@@ -46,6 +46,8 @@ uv run python -m python_ai.cli migrate
 uv run python -m python_ai.cli ingest
 ```
 
+It prints one line per file as it goes. The free Gemini tier rate-limits embeddings, so ingest sends small batches, pauses a second between requests and waits out 429 replies (for up to ten minutes per request), so one run can take a few minutes. If it is stopped anyway, run it again: files already stored are skipped.
+
 5. Search. Prints the closest chunks as `distance  file#chunk  text`:
 
 ```bash

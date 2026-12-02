@@ -1,6 +1,8 @@
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import httpx
 import pytest
 
 from python_ai.chunking import chunk_text, content_hash
@@ -11,6 +13,8 @@ from python_ai.ingest import (
     plan_changes,
     read_corpus,
 )
+from python_ai.providers.gemini import EMBED_PAUSE_SECONDS, GeminiProvider
+from python_ai.settings import Settings
 
 # --- helpers -------------------------------------------------------------------
 
@@ -66,8 +70,16 @@ def run(
     files: list[SourceFile],
     store: FakeStore,
     embedder: FakeEmbedder | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> IngestSummary:
-    return ingest(files, store, embedder or FakeEmbedder(), target=60, overlap=10)
+    return ingest(
+        files,
+        store,
+        embedder or FakeEmbedder(),
+        target=60,
+        overlap=10,
+        progress=progress,
+    )
 
 
 # --- change detection ----------------------------------------------------------
@@ -324,3 +336,126 @@ def test_summary_is_printed_as_four_plain_lines() -> None:
         "files skipped (unchanged): 5",
         "files removed: 1",
     ]
+
+
+# --- progress ------------------------------------------------------------------
+
+
+def test_one_progress_line_is_printed_per_file() -> None:
+    keep = source("keep.md", paragraphs("keep", 2))
+    store = FakeStore()
+    run([keep, source("gone.md", paragraphs("gone", 2))], store)
+    new_text = paragraphs("fresh", 3)
+    lines: list[str] = []
+
+    run([keep, source("new.md", new_text), source("one.md", "A single short line.")], store, progress=lines.append)
+
+    count = len(chunk_text(new_text, 60, 10))
+    assert lines == [
+        "keep.md: unchanged, skipped",
+        "gone.md: removed",
+        f"new.md: {count} chunks stored",
+        "one.md: 1 chunk stored",
+    ]
+
+
+def test_progress_appears_as_each_file_finishes_not_at_the_end() -> None:
+    store = FakeStore()
+    seen: list[tuple[str, bool]] = []
+
+    def progress(line: str) -> None:
+        seen.append((line, "a.md" in store.rows and "b.md" not in store.rows))
+
+    run([source("a.md", paragraphs("alpha", 2)), source("b.md", paragraphs("beta", 2))], store, progress=progress)
+
+    assert seen[0][0].startswith("a.md:")
+    assert seen[0][1] is True  # a.md was already stored when its line was printed
+    assert seen[1][0].startswith("b.md:")
+
+
+def test_no_progress_line_for_a_file_whose_embedding_failed() -> None:
+    lines: list[str] = []
+
+    with pytest.raises(RuntimeError):
+        run(
+            [source("a.md", paragraphs("alpha", 2)), source("b.md", paragraphs("breaks", 2))],
+            FakeStore(),
+            FakeEmbedder(fail_on="breaks"),
+            progress=lines.append,
+        )
+
+    assert len(lines) == 1
+    assert lines[0].startswith("a.md:")
+
+
+def test_a_rerun_after_a_stop_only_reports_the_rest() -> None:
+    first = source("a.md", paragraphs("alpha", 2))
+    second = source("b.md", paragraphs("breaks", 2))
+    store = FakeStore()
+    with pytest.raises(RuntimeError):
+        run([first, second], store, FakeEmbedder(fail_on="breaks"))
+    lines: list[str] = []
+
+    summary = run([first, second], store, progress=lines.append)
+
+    assert lines[0] == "a.md: unchanged, skipped"
+    assert lines[1].startswith("b.md:") and lines[1].endswith("stored")
+    assert summary.files_skipped == 1
+    assert summary.files_seen == 2
+
+
+# --- pause between embedding calls ---------------------------------------------
+
+SETTINGS = Settings(
+    api_key="test-key",
+    base_url="https://llm.example/v1",
+    model="chat-model",
+    embedding_model="embedding-model",
+    timeout_seconds=5.0,
+)
+
+
+def provider_with_sleeps() -> tuple[GeminiProvider, list[float], list[int]]:
+    sleeps: list[float] = []
+    batch_sizes: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        texts = json.loads(request.content)["input"]
+        batch_sizes.append(len(texts))
+        data = [{"index": i, "embedding": [1.0, 0.5]} for i in range(len(texts))]
+        return httpx.Response(200, json={"data": data})
+
+    provider = GeminiProvider(
+        SETTINGS,
+        transport=httpx.MockTransport(handler),
+        sleep=sleeps.append,
+        jitter=lambda: 0.0,
+    )
+    return provider, sleeps, batch_sizes
+
+
+def test_ingest_pauses_between_embedding_calls_across_files() -> None:
+    provider, sleeps, batch_sizes = provider_with_sleeps()
+    files = [source("a.md", paragraphs("alpha", 2)), source("b.md", paragraphs("beta", 2))]
+
+    summary = ingest(
+        files,
+        FakeStore(),
+        provider.paced_embedder(EMBED_PAUSE_SECONDS),
+        target=60,
+        overlap=10,
+    )
+
+    assert batch_sizes == [2, 2]  # one request per file
+    assert sleeps == [EMBED_PAUSE_SECONDS]  # between them, not before the first
+    assert summary.files_seen == 2
+
+
+def test_the_same_embedder_without_pacing_does_not_pause() -> None:
+    provider, sleeps, batch_sizes = provider_with_sleeps()
+    files = [source("a.md", paragraphs("alpha", 2)), source("b.md", paragraphs("beta", 2))]
+
+    ingest(files, FakeStore(), provider.embed, target=60, overlap=10)
+
+    assert len(batch_sizes) == 2
+    assert sleeps == []

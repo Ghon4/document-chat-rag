@@ -32,8 +32,14 @@ logger = logging.getLogger(__name__)
 MAX_RETRIES = 2
 BASE_DELAY_SECONDS = 0.5
 MAX_JITTER_SECONDS = 0.25
-# Texts per embeddings request. The API accepts up to 100.
-EMBED_BATCH_SIZE = 50
+# Texts per embeddings request. Small calls are friendlier to the free tier.
+EMBED_BATCH_SIZE = 20
+# Pause between embedding requests while ingesting.
+EMBED_PAUSE_SECONDS = 1.0
+# An embedding call that keeps getting 429 waits and retries for this long in total.
+EMBED_PATIENCE_SECONDS = 600.0
+RATE_LIMIT_BASE_DELAY_SECONDS = 2.0
+RATE_LIMIT_MAX_DELAY_SECONDS = 60.0
 
 
 class _Usage(BaseModel):
@@ -89,6 +95,20 @@ class _Sent:
 
 def _random_jitter() -> float:
     return random.uniform(0, MAX_JITTER_SECONDS)
+
+
+class _Pacer:
+    """Waits before each request except the first."""
+
+    def __init__(self, seconds: float, sleep: Callable[[float], None]) -> None:
+        self._seconds = seconds
+        self._sleep = sleep
+        self._sent_one = False
+
+    def before_request(self) -> None:
+        if self._sent_one and self._seconds > 0:
+            self._sleep(self._seconds)
+        self._sent_one = True
 
 
 def _retry_after_seconds(response: httpx.Response) -> float | None:
@@ -156,14 +176,30 @@ class GeminiProvider(LLMProvider):
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Return one embedding vector per text, in the same order.
 
-        Texts are sent in batches of EMBED_BATCH_SIZE. Each batch has its own
-        retries and time limit, same as a chat call.
+        Texts are sent in batches of EMBED_BATCH_SIZE, one request after the
+        other with no pause. Each batch has its own retries; see _embed_batch.
         """
+        return self._embed(texts, _Pacer(0.0, self._sleep))
+
+    def paced_embedder(
+        self,
+        pause_seconds: float,
+    ) -> Callable[[list[str]], list[list[float]]]:
+        """Return an embed function that waits between requests.
+
+        The wait is before every request except the first one the function ever
+        sends, so it also spaces out separate calls, such as one per file.
+        """
+        pacer = _Pacer(pause_seconds, self._sleep)
+        return lambda texts: self._embed(texts, pacer)
+
+    def _embed(self, texts: list[str], pacer: _Pacer) -> list[list[float]]:
         self._require_key()
         vectors: list[list[float]] = []
         with httpx.Client(transport=self._transport) as client:
             for start in range(0, len(texts), EMBED_BATCH_SIZE):
                 batch = texts[start:start + EMBED_BATCH_SIZE]
+                pacer.before_request()
                 vectors.extend(self._embed_batch(client, batch))
 
         if len({len(vector) for vector in vectors}) > 1:
@@ -175,12 +211,15 @@ class GeminiProvider(LLMProvider):
         return vectors
 
     def _embed_batch(self, client: httpx.Client, batch: list[str]) -> list[list[float]]:
+        """Embed one batch. A 429 is waited out for up to EMBED_PATIENCE_SECONDS."""
         model = self._settings.embedding_model
         payload = {"model": model, "input": batch}
         started = time.monotonic()
-        deadline = started + self._total_limit
+        deadline = started + EMBED_PATIENCE_SECONDS
 
-        sent = self._send_with_retries(client, "/embeddings", payload, deadline, stream=False)
+        sent = self._send_with_retries(
+            client, "/embeddings", payload, deadline, stream=False, patient=True
+        )
         if sent.response is None:
             self._log("embed failed", started, sent.attempts, model=model, status=sent.status)
             assert sent.failure is not None
@@ -263,8 +302,13 @@ class GeminiProvider(LLMProvider):
         deadline: float,
         *,
         stream: bool,
+        patient: bool = False,
     ) -> _Sent:
         """Send the request, retrying failures that are worth another try.
+
+        Timeouts, network errors and 5xx get a couple of short retries. A 429 is
+        retried the same way unless patient=True, which keeps waiting (honouring
+        Retry-After) until the deadline. Other 4xx fail at once.
 
         With stream=True a successful response is returned with its body unread;
         the caller must close it.
@@ -273,11 +317,14 @@ class GeminiProvider(LLMProvider):
         url = f"{settings.base_url.rstrip('/')}{path}"
         headers = {"Authorization": f"Bearer {settings.api_key}"}
         attempts = 0
+        short_retries = 0
+        limited = 0
         status: int | None = None
 
         while True:
             attempts += 1
             retry_after: float | None = None
+            rate_limited = False
             timeout = min(settings.timeout_seconds, deadline - time.monotonic())
             try:
                 request = client.build_request(
@@ -307,14 +354,33 @@ class GeminiProvider(LLMProvider):
                 response.close()
                 if status != 429 and status < 500:
                     break
+                rate_limited = patient and status == 429
 
-            if attempts > MAX_RETRIES:
-                break
-            delay = BASE_DELAY_SECONDS * 2 ** (attempts - 1) + self._jitter()
+            if rate_limited:
+                # Rate limits clear on their own, so wait for as long as it takes
+                # (up to the deadline) instead of counting attempts.
+                limited += 1
+                backoff = min(
+                    RATE_LIMIT_BASE_DELAY_SECONDS * 2 ** min(limited - 1, 10),
+                    RATE_LIMIT_MAX_DELAY_SECONDS,
+                )
+            else:
+                short_retries += 1
+                if short_retries > MAX_RETRIES:
+                    break
+                backoff = BASE_DELAY_SECONDS * 2 ** (short_retries - 1)
+            delay = backoff + self._jitter()
             if retry_after is not None:
                 delay = max(delay, retry_after)
             if delay >= deadline - time.monotonic():
                 break
+            if rate_limited:
+                logger.warning(
+                    "llm rate limited path=%s waiting_seconds=%d attempts=%d",
+                    path,
+                    round(delay),
+                    attempts,
+                )
             self._sleep(delay)
 
         return _Sent(attempts, status, failure=failure)

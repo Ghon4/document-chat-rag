@@ -24,7 +24,7 @@ from python_ai.db import (
 )
 from python_ai.ingest import ingest, read_corpus
 from python_ai.llm import LLMError, ProviderNotConfigured
-from python_ai.providers.gemini import GeminiProvider
+from python_ai.providers.gemini import EMBED_PAUSE_SECONDS, GeminiProvider
 from python_ai.search import DEFAULT_K, format_hit, search
 from python_ai.settings import load_env_file, load_settings
 from python_ai.store import PgStore
@@ -70,8 +70,14 @@ def _ingest(env: Mapping[str, str], corpus: str) -> int:
     db_settings = load_db_settings(env)
     files = read_corpus(Path(corpus))
     provider = GeminiProvider(load_settings(env))
+    embed = provider.paced_embedder(EMBED_PAUSE_SECONDS)
     with connect(db_settings) as conn:
-        summary = ingest(files, PgStore(conn), provider.embed)
+        summary = ingest(
+            files,
+            PgStore(conn),
+            embed,
+            progress=lambda line: print(line, flush=True),
+        )
     for line in summary.lines():
         print(line)
     return 0

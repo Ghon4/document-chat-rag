@@ -85,6 +85,7 @@ def ingest(
     *,
     target: int = DEFAULT_TARGET,
     overlap: int = DEFAULT_OVERLAP,
+    progress: Callable[[str], None] | None = None,
 ) -> IngestSummary:
     """Bring the store in line with the files.
 
@@ -93,12 +94,20 @@ def ingest(
     replaced after all of its embeddings have arrived, so a failure leaves the
     old chunks in place. Files finished before a failure stay stored, and
     running again picks up from there.
+
+    progress, if given, is called with one plain line per file: as soon as the
+    file is skipped, removed or stored.
     """
+    report = progress or (lambda line: None)
     by_name = {file.name: file for file in files}
     plan = plan_changes({file.name: file.hash for file in files}, store.stored_hashes())
 
+    for name in plan.unchanged:
+        report(f"{name}: unchanged, skipped")
+
     for name in plan.removed:
         store.remove_source(name)
+        report(f"{name}: removed")
 
     chunks_written = 0
     for name in sorted(plan.added + plan.changed):
@@ -109,6 +118,8 @@ def ingest(
             raise ValueError(f"expected {len(chunks)} embeddings for {name}, got {len(vectors)}")
         store.replace_source(name, file.hash, chunks, vectors)
         chunks_written += len(chunks)
+        noun = "chunk" if len(chunks) == 1 else "chunks"
+        report(f"{name}: {len(chunks)} {noun} stored")
 
     return IngestSummary(
         files_seen=len(files),
