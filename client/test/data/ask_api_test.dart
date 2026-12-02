@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/ask_models.dart';
-import 'package:python_ai_client/chat_api.dart';
+import 'package:python_ai_client/data/chat_api.dart';
 
-import 'support/scripted_adapter.dart';
+import '../support/scripted_adapter.dart';
 
 void main() {
   ChatApi apiWith(FetchHandler handler) {

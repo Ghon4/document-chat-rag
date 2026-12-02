@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/chat_api.dart';
-import 'package:python_ai_client/chat_bubble.dart';
 import 'package:python_ai_client/chat_screen.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/theme.dart';
+import 'package:python_ai_client/core/widgets/chat_bubble.dart';
+import 'package:python_ai_client/data/chat_api.dart';
+import 'package:python_ai_client/features/chat/data/chat_repository.dart';
 
 const _userBubble = Key('user-bubble');
 const _replyBubble = Key('reply-bubble');
@@ -148,7 +149,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildLightTheme(),
-          home: ChatScreen(api: api),
+          home: ChatScreen(repository: ChatRepository(api: api)),
         ),
       );
       await tester.enterText(find.byType(TextField), message);
@@ -160,7 +161,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildLightTheme(),
-          home: ChatScreen(api: api),
+          home: ChatScreen(repository: ChatRepository(api: api)),
         ),
       );
 
@@ -270,7 +271,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildLightTheme(),
-          home: ChatScreen(api: api),
+          home: ChatScreen(repository: ChatRepository(api: api)),
         ),
       );
       await tester.tap(find.text('Send'));

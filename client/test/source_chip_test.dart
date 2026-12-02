@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/source_chip.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/theme.dart';
 
 import 'support/fake_api.dart';
 

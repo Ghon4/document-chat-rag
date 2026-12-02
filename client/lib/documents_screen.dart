@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
 
 import 'ask_models.dart';
-import 'chat_api.dart';
-import 'config.dart';
+import 'core/config.dart';
+import 'core/page_body.dart';
+import 'core/theme.dart';
+import 'core/widgets/state_views.dart';
 import 'document_card.dart';
-import 'page_body.dart';
-import 'state_views.dart';
-import 'theme.dart';
+import 'features/documents/data/documents_repository.dart';
 
 enum _DocumentsState { loading, loaded, error }
 
 /// The files the user has ingested, with their chunk counts.
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({super.key, this.api, this.user = apiUser});
+  const DocumentsScreen({super.key, this.repository, this.user = apiUser});
 
-  final ChatApi? api;
+  final DocumentsRepository? repository;
   final String user;
 
   @override
@@ -22,7 +22,8 @@ class DocumentsScreen extends StatefulWidget {
 }
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
-  late final ChatApi _api = widget.api ?? ChatApi();
+  late final DocumentsRepository _repository =
+      widget.repository ?? DocumentsRepository();
 
   _DocumentsState _state = _DocumentsState.loading;
   List<DocumentInfo> _documents = const [];
@@ -41,7 +42,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     });
 
     try {
-      final documents = await _api.listDocuments(widget.user);
+      final documents = await _repository.listDocuments(widget.user);
       if (!mounted) return;
       setState(() {
         _documents = documents;

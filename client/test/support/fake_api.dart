@@ -1,5 +1,5 @@
 import 'package:python_ai_client/ask_models.dart';
-import 'package:python_ai_client/chat_api.dart';
+import 'package:python_ai_client/data/chat_api.dart';
 
 /// A ChatApi whose /ask and /documents calls are answered by the test.
 class FakeApi extends ChatApi {

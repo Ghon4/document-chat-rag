@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/ask_models.dart';
 import 'package:python_ai_client/ask_screen.dart';
-import 'package:python_ai_client/chat_api.dart';
 import 'package:python_ai_client/chat_screen.dart';
+import 'package:python_ai_client/core/theme.dart';
+import 'package:python_ai_client/data/chat_api.dart';
 import 'package:python_ai_client/document_card.dart';
 import 'package:python_ai_client/documents_screen.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/features/ask/data/ask_repository.dart';
+import 'package:python_ai_client/features/chat/data/chat_repository.dart';
+import 'package:python_ai_client/features/documents/data/documents_repository.dart';
 
 import 'support/fake_api.dart';
 
@@ -53,7 +56,7 @@ void main() {
     });
 
     Future<void> send(WidgetTester tester, {double textScale = 1}) async {
-      await tester.pumpWidget(_app(ChatScreen(api: api), textScale: textScale));
+      await tester.pumpWidget(_app(ChatScreen(repository: ChatRepository(api: api)), textScale: textScale));
       await tester.enterText(find.byType(TextField), 'hello');
       await tester.tap(find.text('Send'));
       await tester.pump();
@@ -62,7 +65,7 @@ void main() {
     testWidgets('empty: a friendly line and a hint before the first message', (
       tester,
     ) async {
-      await tester.pumpWidget(_app(ChatScreen(api: api)));
+      await tester.pumpWidget(_app(ChatScreen(repository: ChatRepository(api: api))));
 
       final empty = find.byKey(_emptyView);
       expect(empty, findsOneWidget);
@@ -135,7 +138,7 @@ void main() {
     });
 
     testWidgets('error: a blank message uses the same card', (tester) async {
-      await tester.pumpWidget(_app(ChatScreen(api: api)));
+      await tester.pumpWidget(_app(ChatScreen(repository: ChatRepository(api: api))));
       await tester.tap(find.text('Send'));
       await tester.pump();
 
@@ -152,7 +155,7 @@ void main() {
     testWidgets('no overflow on a 320 px screen with 2x text', (tester) async {
       _useNarrowScreen(tester);
 
-      await tester.pumpWidget(_app(ChatScreen(api: api), textScale: 2));
+      await tester.pumpWidget(_app(ChatScreen(repository: ChatRepository(api: api)), textScale: 2));
       expect(tester.takeException(), isNull);
 
       await send(tester, textScale: 2);
@@ -173,7 +176,7 @@ void main() {
       api = FakeApi(onAsk: (request) => pending.future);
       return tester.pumpWidget(
         _app(
-          AskScreen(api: api, user: 'alice'),
+          AskScreen(repository: AskRepository(api: api), user: 'alice'),
           textScale: textScale,
         ),
       );
@@ -291,7 +294,7 @@ void main() {
       api = FakeApi(onList: (user) => pending.future);
       return tester.pumpWidget(
         _app(
-          DocumentsScreen(api: api, user: 'alice'),
+          DocumentsScreen(repository: DocumentsRepository(api: api), user: 'alice'),
           textScale: textScale,
         ),
       );

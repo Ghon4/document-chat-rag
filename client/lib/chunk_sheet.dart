@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'ask_models.dart';
-import 'theme.dart';
+import 'core/theme.dart';
 
 /// Opens the stored chunk behind one citation in a bottom sheet.
 ///

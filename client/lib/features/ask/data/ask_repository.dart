@@ -1,0 +1,13 @@
+import '../../../ask_models.dart';
+import '../../../data/chat_api.dart';
+
+export '../../../data/chat_api.dart' show ChatApiException;
+
+/// Thin wrapper over [ChatApi] for the Ask feature.
+class AskRepository {
+  AskRepository({ChatApi? api}) : _api = api ?? ChatApi();
+
+  final ChatApi _api;
+
+  Future<AskResponse> ask(AskRequest request) => _api.ask(request);
+}

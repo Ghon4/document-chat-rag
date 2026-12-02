@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/ask_models.dart';
 import 'package:python_ai_client/ask_screen.dart';
-import 'package:python_ai_client/chat_api.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/theme.dart';
+import 'package:python_ai_client/features/ask/data/ask_repository.dart';
 
 import 'support/fake_api.dart';
 
@@ -21,7 +21,7 @@ void main() {
     return tester.pumpWidget(
       MaterialApp(
         theme: buildLightTheme(),
-        home: AskScreen(api: api, user: 'alice'),
+        home: AskScreen(repository: AskRepository(api: api), user: 'alice'),
       ),
     );
   }

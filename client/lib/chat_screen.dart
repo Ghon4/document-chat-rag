@@ -1,25 +1,25 @@
 import 'package:flutter/material.dart';
 
-import 'chat_api.dart';
-import 'chat_bubble.dart';
-import 'config.dart';
-import 'page_body.dart';
-import 'state_views.dart';
-import 'theme.dart';
+import 'core/config.dart';
+import 'core/page_body.dart';
+import 'core/theme.dart';
+import 'core/widgets/chat_bubble.dart';
+import 'core/widgets/state_views.dart';
+import 'features/chat/data/chat_repository.dart';
 
 enum _ChatUiState { idle, loading, streaming, success, error }
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, this.api});
+  const ChatScreen({super.key, this.repository});
 
-  final ChatApi? api;
+  final ChatRepository? repository;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  late final ChatApi _api = widget.api ?? ChatApi();
+  late final ChatRepository _repository = widget.repository ?? ChatRepository();
   final TextEditingController _controller = TextEditingController();
 
   final ScrollController _scroll = ScrollController();
@@ -71,7 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     var finished = false;
     try {
-      await for (final event in _api.streamMessage(
+      await for (final event in _repository.streamMessage(
         message,
         fail: _simulateFailure,
       )) {

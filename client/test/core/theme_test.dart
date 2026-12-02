@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/main.dart';
-import 'package:python_ai_client/page_body.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/page_body.dart';
+import 'package:python_ai_client/core/theme.dart';
 
 void main() {
   testWidgets('MaterialApp uses the app theme and hides the debug banner',

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/ask_models.dart';
 import 'package:python_ai_client/document_card.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/theme.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child) {
   return tester.pumpWidget(

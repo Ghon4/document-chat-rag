@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/chat_api.dart';
 import 'package:python_ai_client/chat_screen.dart';
+import 'package:python_ai_client/data/chat_api.dart';
+import 'package:python_ai_client/features/chat/data/chat_repository.dart';
 
 void main() {
   late StreamController<ChatStreamEvent> events;
@@ -21,7 +22,7 @@ void main() {
   });
 
   Future<void> send(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(home: ChatScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(home: ChatScreen(repository: ChatRepository(api: api))));
     await tester.enterText(find.byType(TextField), 'hello');
     await tester.tap(find.text('Send'));
     await tester.pump();
@@ -96,7 +97,7 @@ void main() {
   });
 
   testWidgets('the fail switch is passed to the stream', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ChatScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(home: ChatScreen(repository: ChatRepository(api: api))));
     await tester.tap(find.byType(Switch));
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'hello');

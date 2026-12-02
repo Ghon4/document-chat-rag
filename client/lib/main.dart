@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home_shell.dart';
-import 'theme.dart';
+import 'core/theme.dart';
 
 void main() {
   runApp(const PythonAiClientApp());

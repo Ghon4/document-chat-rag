@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import '../theme.dart';
 
 const double _bubbleRadius = 20;
 const double _tailRadius = 4;

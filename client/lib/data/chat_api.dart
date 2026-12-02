@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import 'ask_models.dart';
-import 'config.dart';
+import '../ask_models.dart';
+import '../core/config.dart';
 
 class ChatResult {
   const ChatResult({required this.reply, required this.source});

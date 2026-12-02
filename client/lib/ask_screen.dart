@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'answer_card.dart';
 import 'ask_models.dart';
-import 'chat_api.dart';
-import 'chat_bubble.dart';
-import 'config.dart';
-import 'page_body.dart';
-import 'state_views.dart';
-import 'theme.dart';
+import 'core/config.dart';
+import 'core/page_body.dart';
+import 'core/theme.dart';
+import 'core/widgets/chat_bubble.dart';
+import 'core/widgets/state_views.dart';
+import 'features/ask/data/ask_repository.dart';
 
 enum _AskState { idle, loading, answer, refusal, error }
 
@@ -16,9 +16,9 @@ enum _AskState { idle, loading, answer, refusal, error }
 /// One request, one answer: loading, then either the answer with its
 /// citations, the refusal card, or an error with a retry.
 class AskScreen extends StatefulWidget {
-  const AskScreen({super.key, this.api, this.user = apiUser});
+  const AskScreen({super.key, this.repository, this.user = apiUser});
 
-  final ChatApi? api;
+  final AskRepository? repository;
   final String user;
 
   @override
@@ -26,7 +26,7 @@ class AskScreen extends StatefulWidget {
 }
 
 class _AskScreenState extends State<AskScreen> {
-  late final ChatApi _api = widget.api ?? ChatApi();
+  late final AskRepository _repository = widget.repository ?? AskRepository();
   final TextEditingController _controller = TextEditingController();
 
   _AskState _state = _AskState.idle;
@@ -60,7 +60,7 @@ class _AskScreenState extends State<AskScreen> {
     });
 
     try {
-      final response = await _api.ask(
+      final response = await _repository.ask(
         AskRequest(question: question, user: widget.user),
       );
       if (!mounted) return;

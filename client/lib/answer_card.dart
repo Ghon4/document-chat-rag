@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'ask_models.dart';
 import 'source_chip.dart';
-import 'theme.dart';
+import 'core/theme.dart';
 
 /// A grounded answer: the answer text, then the sources it came from.
 class AnswerCard extends StatelessWidget {

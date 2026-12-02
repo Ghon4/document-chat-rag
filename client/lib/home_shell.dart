@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'ask_screen.dart';
-import 'chat_api.dart';
 import 'chat_screen.dart';
+import 'data/chat_api.dart';
 import 'documents_screen.dart';
+import 'features/ask/data/ask_repository.dart';
+import 'features/chat/data/chat_repository.dart';
+import 'features/documents/data/documents_repository.dart';
 
 /// The three screens behind a bottom navigation bar.
 ///
@@ -21,6 +24,11 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   late final ChatApi _api = widget.api ?? ChatApi();
+  late final ChatRepository _chatRepository = ChatRepository(api: _api);
+  late final AskRepository _askRepository = AskRepository(api: _api);
+  late final DocumentsRepository _documentsRepository = DocumentsRepository(
+    api: _api,
+  );
   int _index = 0;
 
   static const _documentsIndex = 2;
@@ -31,10 +39,10 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          ChatScreen(api: _api),
-          AskScreen(api: _api),
+          ChatScreen(repository: _chatRepository),
+          AskScreen(repository: _askRepository),
           if (_index == _documentsIndex)
-            DocumentsScreen(api: _api)
+            DocumentsScreen(repository: _documentsRepository)
           else
             const SizedBox.shrink(),
         ],

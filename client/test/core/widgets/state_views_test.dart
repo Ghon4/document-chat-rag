@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/state_views.dart';
-import 'package:python_ai_client/theme.dart';
+import 'package:python_ai_client/core/theme.dart';
+import 'package:python_ai_client/core/widgets/state_views.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child) {
   return tester.pumpWidget(
