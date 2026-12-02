@@ -13,16 +13,17 @@ through the same allow-check as before. Every turn is kept in a trace.
 import json
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from python_ai.llm import LLMProvider, ProviderError, validate_reply
-from python_ai.policy import ALLOWED_ACTION, PolicyViolation, check_proposal
+from python_ai.policy import ALLOWED_ACTION, check_proposal
 from python_ai.retrieval import Retriever
 from python_ai.schemas import ActionProposal, ProposalDraft, TraceStep
-from python_ai.tools import Tool, ToolArgumentError, build_tools
+from python_ai.tools import Tool, ToolSpec, build_tools, call_tool
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class StepLimitReached(Exception):
     """The model used every allowed turn without giving a final proposal."""
 
 
-class _ToolCall(BaseModel):
+class ToolCall(BaseModel):
     """A turn that asks for a tool."""
 
     model_config = ConfigDict(extra="forbid")
@@ -53,7 +54,7 @@ class _ToolCall(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-class _FinalProposal(ProposalDraft):
+class FinalProposal(ProposalDraft):
     """A turn that ends the run. Still only a draft until the allow-check passes."""
 
     model_config = ConfigDict(extra="forbid")
@@ -61,7 +62,7 @@ class _FinalProposal(ProposalDraft):
     thought: str = Field("", max_length=MAX_THOUGHT_CHARS)
 
 
-_TURN = TypeAdapter(_ToolCall | _FinalProposal)
+_TURN = TypeAdapter(ToolCall | FinalProposal)
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ class AgentResult:
     trace: list[TraceStep]
 
 
-def parse_turn(text: str) -> _ToolCall | _FinalProposal:
+def parse_turn(text: str) -> ToolCall | FinalProposal:
     """Read the model's reply as a tool call or a final proposal, or raise ProviderError."""
     reply = validate_reply(text)
     fenced = _FENCE.fullmatch(reply)
@@ -83,11 +84,9 @@ def parse_turn(text: str) -> _ToolCall | _FinalProposal:
         raise ProviderError("The language model returned an invalid reply.") from None
 
 
-def build_prompt(goal: str, repo: str, tools: dict[str, Tool[Any]], trace: list[TraceStep]) -> str:
+def build_prompt(goal: str, repo: str, tools: Sequence[ToolSpec], trace: list[TraceStep]) -> str:
     """The one message sent each turn: the rules, the tools, the goal, then the steps so far."""
-    tool_lines = "\n".join(
-        f"- {tool.name}({_signature(tool)}): {tool.description}" for tool in tools.values()
-    )
+    tool_lines = "\n".join(f"- {tool.name}({tool.signature}): {tool.description}" for tool in tools)
     steps = "\n\n".join(_describe_step(step) for step in trace) or "(none yet)"
     return (
         "Draft one GitHub issue that would move the goal forward. You work in turns, "
@@ -127,8 +126,9 @@ def run_agent(
     tools = build_tools(user=user, repo=repo, retrieve=retrieve)
     trace: list[TraceStep] = []
     for number in range(1, MAX_AGENT_STEPS + 1):
-        turn = parse_turn(provider.complete(build_prompt(goal, repo, tools, trace)))
-        if isinstance(turn, _FinalProposal):
+        prompt = build_prompt(goal, repo, [tool.spec for tool in tools.values()], trace)
+        turn = parse_turn(provider.complete(prompt))
+        if isinstance(turn, FinalProposal):
             proposal = check_proposal(turn, repo)
             trace.append(
                 TraceStep(step=number, thought=turn.thought, tool=None, args={}, observation=FINAL_OBSERVATION)
@@ -144,29 +144,16 @@ def run_agent(
     raise StepLimitReached(f"The agent did not finish within {MAX_AGENT_STEPS} steps.")
 
 
-def _run_tool(tools: dict[str, Tool[Any]], call: _ToolCall) -> str:
+def _run_tool(tools: dict[str, Tool[Any]], call: ToolCall) -> str:
     """Run one tool call. Anything wrong with it becomes an observation, not a crash."""
-    tool = tools.get(call.tool)
-    if tool is None:
-        return f"That tool does not exist. Available tools: {', '.join(tools)}."
-    try:
-        observation = tool.call(call.args)
-    except ToolArgumentError as exc:
-        return f"Error: {exc}"
-    except PolicyViolation as exc:
-        return f"Refused: {exc}"
-    return _clip(observation)
+    return clip(call_tool(tools, call.tool, call.args))
 
 
-def _clip(observation: str) -> str:
+def clip(observation: str) -> str:
+    """Cut an observation that is too long to hand to the model."""
     if len(observation) <= MAX_OBSERVATION_CHARS:
         return observation
     return observation[:MAX_OBSERVATION_CHARS].rstrip() + CUT_NOTE
-
-
-def _signature(tool: Tool[Any]) -> str:
-    properties = tool.args_model.model_json_schema()["properties"]
-    return ", ".join(f"{name}: {prop.get('type', 'string')}" for name, prop in properties.items())
 
 
 def _describe_step(step: TraceStep) -> str:

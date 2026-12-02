@@ -3,11 +3,16 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_TIMEOUT_SECONDS = 20.0
+
+# Which implementation runs POST /agent/propose: the LangGraph graph or the hand-written loop.
+AgentEngine = Literal["graph", "loop"]
+DEFAULT_AGENT_ENGINE: AgentEngine = "graph"
 
 # GitHub's own rule for names: letters, digits, dot, dash, underscore.
 _REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -22,6 +27,17 @@ class Settings:
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     # The one repository the agent may propose an issue for, as "owner/name".
     github_repo: str | None = None
+    agent_engine: AgentEngine = DEFAULT_AGENT_ENGINE
+
+
+def _parse_engine(raw: str | None) -> AgentEngine:
+    """"loop" or "graph", ignoring case and spaces. Anything else is the default."""
+    value = (raw or "").strip().lower()
+    if value == "loop":
+        return "loop"
+    if value == "graph":
+        return "graph"
+    return DEFAULT_AGENT_ENGINE
 
 
 def _parse_timeout(raw: str | None) -> float:
@@ -53,6 +69,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         timeout_seconds=_parse_timeout(env.get("LLM_TIMEOUT_SECONDS")),
         github_repo=_parse_repo(env.get("GITHUB_REPO")),
+        agent_engine=_parse_engine(env.get("AGENT_ENGINE")),
     )
 
 

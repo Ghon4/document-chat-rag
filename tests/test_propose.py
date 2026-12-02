@@ -7,9 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fakes import FakeProvider, ScriptedProvider
+from graph_support import InProcessTools
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.llm import LLMProvider, ProviderError, ProviderNotConfigured, ProviderTimeout
-from python_ai.main import get_github_repo, get_retriever
+from python_ai.main import get_github_repo, get_retriever, get_tool_connector
 from python_ai.search import DEFAULT_K, Hit
 
 ClientFor = Callable[[LLMProvider], TestClient]
@@ -56,6 +57,8 @@ def propose_client(
     overrides = client.app.dependency_overrides  # type: ignore[attr-defined]
     overrides[get_retriever] = lambda: retriever
     overrides[get_github_repo] = lambda: repo
+    # The graph is the default engine. Its tools run in this process, on the same fake retriever.
+    overrides[get_tool_connector] = lambda: InProcessTools(retriever)
     return client
 
 

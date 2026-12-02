@@ -12,14 +12,14 @@ sent, and no code in this module could send it.
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from python_ai.ask import MAX_DISTANCE
-from python_ai.policy import check_repo
+from python_ai.policy import PolicyViolation, check_repo
 from python_ai.retrieval import Retriever
 from python_ai.schemas import MAX_ISSUE_BODY_CHARS, MAX_REPO_CHARS, MAX_TITLE_CHARS
 from python_ai.search import DEFAULT_K
@@ -56,11 +56,30 @@ class CreateIssueArgs(_Args):
 
 
 @dataclass(frozen=True)
+class ToolSpec:
+    """What the model is told about a tool: its name, what it does and its arguments."""
+
+    name: str
+    description: str
+    signature: str
+
+
+def signature_from_schema(schema: Mapping[str, Any]) -> str:
+    """Arguments as they appear in the prompt, e.g. "query: string", from a JSON schema."""
+    properties: Mapping[str, Mapping[str, Any]] = schema.get("properties", {})
+    return ", ".join(f"{name}: {prop.get('type', 'string')}" for name, prop in properties.items())
+
+
+@dataclass(frozen=True)
 class Tool[A: BaseModel]:
     name: str
     description: str
     args_model: type[A]
     run: Callable[[A], str]
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(self.name, self.description, signature_from_schema(self.args_model.model_json_schema()))
 
     def call(self, raw_args: dict[str, Any]) -> str:
         """Validate the arguments, run the tool and return its observation as text."""
@@ -69,6 +88,28 @@ class Tool[A: BaseModel]:
         except ValidationError as exc:
             raise ToolArgumentError(_describe(exc)) from None
         return self.run(args)
+
+
+def unknown_tool_message(names: Iterable[str]) -> str:
+    return f"That tool does not exist. Available tools: {', '.join(names)}."
+
+
+def call_tool(tools: Mapping[str, Tool[Any]], name: str, raw_args: dict[str, Any]) -> str:
+    """Run one tool call and return what to tell the model.
+
+    A tool that does not exist, arguments that do not fit and a refused call all
+    become text for the model rather than errors. Anything else is a real
+    failure and is raised.
+    """
+    tool = tools.get(name)
+    if tool is None:
+        return unknown_tool_message(tools)
+    try:
+        return tool.call(raw_args)
+    except ToolArgumentError as exc:
+        return f"Error: {exc}"
+    except PolicyViolation as exc:
+        return f"Refused: {exc}"
 
 
 def _describe(error: ValidationError) -> str:

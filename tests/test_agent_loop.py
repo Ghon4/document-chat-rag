@@ -16,7 +16,7 @@ from python_ai.agent import (
     run_agent,
 )
 from python_ai.llm import LLMProvider, ProviderError
-from python_ai.main import get_github_repo, get_retriever
+from python_ai.main import get_agent_engine, get_github_repo, get_retriever
 from python_ai.policy import PolicyViolation
 from python_ai.schemas import ActionProposal
 from python_ai.search import DEFAULT_K, Hit
@@ -318,6 +318,8 @@ def agent_client(
     overrides = client.app.dependency_overrides  # type: ignore[attr-defined]
     overrides[get_retriever] = lambda: retriever
     overrides[get_github_repo] = lambda: repo
+    # These tests are about the hand-written loop, so they select it explicitly.
+    overrides[get_agent_engine] = lambda: "loop"
     return client
 
 

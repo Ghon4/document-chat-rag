@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from python_ai.agent import StepLimitReached, run_agent
+from python_ai.agent_graph import ClientFactory, ToolFailure, run_agent_graph, stdio_client_factory
 from python_ai.ask import answer_question
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.documents import DocumentLister, list_from_database
@@ -32,7 +33,7 @@ from python_ai.schemas import (
     ProposalResponse,
     ProposeRequest,
 )
-from python_ai.settings import load_settings
+from python_ai.settings import AgentEngine, load_settings
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -151,21 +152,34 @@ def get_github_repo() -> str | None:
     return load_settings().github_repo
 
 
+def get_agent_engine() -> AgentEngine:
+    return load_settings().agent_engine
+
+
+def get_tool_connector() -> ClientFactory:
+    return stdio_client_factory
+
+
 @app.post("/agent/propose", response_model=ProposalResponse)
 def agent_propose(
     body: ProposeRequest,
     provider: Annotated[LLMProvider, Depends(get_provider)],
     retrieve: Annotated[Retriever, Depends(get_retriever)],
     repo: Annotated[str | None, Depends(get_github_repo)],
+    engine: Annotated[AgentEngine, Depends(get_agent_engine)],
+    connect: Annotated[ClientFactory, Depends(get_tool_connector)],
 ) -> ProposalResponse:
     if repo is None:
         raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
     try:
-        result = run_agent(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
+        if engine == "loop":
+            result = run_agent(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
+        else:
+            result = run_agent_graph(body.goal, body.user, repo, provider=provider, connect=connect)
         return ProposalResponse(**result.proposal.model_dump(), trace=result.trace)
     except PolicyViolation as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
-    except StepLimitReached as exc:
+    except (StepLimitReached, ToolFailure) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
