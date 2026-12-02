@@ -26,6 +26,8 @@ Every execution, with no exceptions. A proposal is only a suggestion until a per
 
 The limits live in code, not in the prompt. After the model answers, `check_proposal` in `src/python_ai/policy.py` accepts a draft only if its action is exactly `create_github_issue` and its repo is exactly the configured one. Anything else is refused with a 403 and never reaches the response. Text inside retrieved documents is treated as reference material, and the check does not depend on the model following any instruction in it.
 
+The same check also refuses a title, body or rationale that holds text a person cannot see in the approval screen: control characters, zero-width and other invisible characters, bidirectional overrides and the Unicode tag block. What the person reads is then what GitHub receives. The check runs again at execute time. The cases that test all of this are in `docs/injection-tests.md`.
+
 The agent runs as a small loop in `src/python_ai/agent.py`. The model asks for one of two tools each turn, and the loop runs it and records what came back in a trace that `POST /agent/propose` returns with the proposal:
 
 - `search_docs` reads the requesting user's own chunks.
