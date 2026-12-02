@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from python_ai.llm import Source
 from python_ai.search import DEFAULT_K, MAX_K
@@ -133,7 +133,22 @@ class ActionProposal(BaseModel):
 
 
 # Where a stored proposal stands. See policy.py for the moves that are allowed.
-ProposalStatus = Literal["pending", "approved", "rejected", "executed"]
+#
+# pending   waiting for a person
+# approved  a person approved it and the one GitHub call is under way
+# executed  the issue exists
+# rejected  a person said no; nothing was sent
+# failed    the GitHub call did not work; it can be approved again
+ProposalStatus = Literal["pending", "approved", "rejected", "executed", "failed"]
+
+MAX_PROPOSAL_ID_CHARS = 100
+
+
+class IssueResult(BaseModel):
+    """The issue GitHub created. It is all that is kept of GitHub's answer."""
+
+    issue_url: str
+    issue_number: int
 
 
 class TraceStep(BaseModel):
@@ -147,6 +162,49 @@ class TraceStep(BaseModel):
 
 
 class ProposalResponse(ActionProposal):
-    """What /agent/propose returns: the checked proposal and how the agent got there."""
+    """What /agent/propose returns: the checked proposal, its id, and how the agent got there."""
 
+    id: str
+    status: ProposalStatus
     trace: list[TraceStep]
+
+
+class ProposalView(ActionProposal):
+    """A stored proposal as the approvals screen sees it."""
+
+    id: str
+    status: ProposalStatus
+    issue_url: str | None = None
+    issue_number: int | None = None
+    error: str | None = None
+
+
+class ProposalsResponse(BaseModel):
+    proposals: list[ProposalView]
+
+
+class ProposalsQuery(BaseModel):
+    user: str = Field(..., max_length=MAX_USER_CHARS)
+
+    @field_validator("user")
+    @classmethod
+    def must_not_be_blank(cls, value: str) -> str:
+        return _not_blank(value)
+
+
+class DecisionRequest(BaseModel):
+    """The body of POST /agent/execute and POST /agent/reject.
+
+    Unknown fields are refused, so there is nowhere to put a flag that skips the
+    approval.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str = Field(..., max_length=MAX_PROPOSAL_ID_CHARS)
+    user: str = Field(..., max_length=MAX_USER_CHARS)
+
+    @field_validator("proposal_id", "user")
+    @classmethod
+    def must_not_be_blank(cls, value: str) -> str:
+        return _not_blank(value)

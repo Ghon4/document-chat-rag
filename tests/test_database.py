@@ -17,7 +17,11 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from python_ai.db import DEFAULT_OWNER, add_owner_column, connect, load_db_settings, migrate
+from python_ai.audit import PgAuditLog
+from python_ai.db import DEFAULT_OWNER, add_owner_column, connect, create_agent_tables, load_db_settings, migrate
+from python_ai.policy import PolicyViolation
+from python_ai.proposals import PgProposalStore, ProposalNotFound
+from python_ai.schemas import ActionProposal, IssueResult
 from python_ai.ingest import IngestSummary, ingest, read_corpus
 from python_ai.search import search
 from python_ai.settings import read_env_file
@@ -331,3 +335,110 @@ def test_removing_a_file_for_one_owner_leaves_the_other_owners_copy(
     assert summary.files_removed == 1
     assert PgStore(conn).stored_hashes("alice") == {}
     assert set(PgStore(conn).stored_hashes("bob")) == {"notes.md"}
+
+
+# --- proposals and the audit log -----------------------------------------------
+
+ISSUE = IssueResult(issue_url="https://github.com/mghon/python-ai/issues/9", issue_number=9)
+
+
+def a_proposal(title: str = "Mention the eval report") -> ActionProposal:
+    return ActionProposal(
+        action="create_github_issue",
+        repo="mghon/python-ai",
+        title=title,
+        body="The README does not link to the eval report.",
+        rationale="The goal asks for the report to be mentioned.",
+    )
+
+
+def test_create_agent_tables_makes_both_tables_once(conn: psycopg.Connection) -> None:
+    assert create_agent_tables(conn) is True
+    assert create_agent_tables(conn) is False
+
+    names = {
+        name
+        for (name,) in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()",
+        ).fetchall()
+    }
+    assert {"proposals", "audit_log"} <= names
+
+
+def test_a_stored_proposal_reads_back_for_its_owner_only(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+    store = PgProposalStore(conn)
+
+    saved = store.add("alice", a_proposal())
+
+    assert saved.status == "pending"
+    assert store.get("alice", saved.id) == saved
+    with pytest.raises(ProposalNotFound):
+        store.get("bob", saved.id)
+    with pytest.raises(ProposalNotFound):
+        store.get("alice", "0" * 32)
+    assert store.list_for("bob") == []
+
+
+def test_the_list_is_oldest_first_and_per_user(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+    store = PgProposalStore(conn)
+    first = store.add("alice", a_proposal("First"))
+    store.add("bob", a_proposal("Bobs"))
+    second = store.add("alice", a_proposal("Second"))
+
+    assert [saved.id for saved in store.list_for("alice")] == [first.id, second.id]
+
+
+def test_a_transition_keeps_the_result_and_only_goes_forward(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+    store = PgProposalStore(conn)
+    saved = store.add("alice", a_proposal())
+
+    with pytest.raises(PolicyViolation):
+        store.transition("alice", saved.id, "executed")
+    store.transition("alice", saved.id, "approved")
+    failed = store.transition("alice", saved.id, "failed", error="GitHub did not answer in time.")
+    store.transition("alice", saved.id, "approved")
+    executed = store.transition("alice", saved.id, "executed", result=ISSUE)
+
+    assert (failed.status, failed.error) == ("failed", "GitHub did not answer in time.")
+    assert (executed.status, executed.error, executed.result) == ("executed", None, ISSUE)
+    assert store.get("alice", saved.id) == executed
+    with pytest.raises(PolicyViolation):
+        store.transition("alice", saved.id, "approved")
+    with pytest.raises(ProposalNotFound):
+        store.transition("bob", saved.id, "rejected")
+
+
+def test_the_table_refuses_a_status_it_does_not_know(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+    saved = PgProposalStore(conn).add("alice", a_proposal())
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("UPDATE proposals SET status = %s WHERE id = %s", ("auto-approved", saved.id))
+
+
+def test_audit_rows_are_kept_in_order_per_user(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+    log = PgAuditLog(conn)
+
+    first = log.record("alice", "proposed", proposal={"id": "p1", "title": "T"})
+    log.record("bob", "refused", error="The proposed repo is not the configured repository.")
+    last = log.record("alice", "executed", proposal={"id": "p1"}, result={"issue_number": 9})
+
+    rows_for_alice = log.list_for("alice")
+    assert [entry.decision for entry in rows_for_alice] == ["proposed", "executed"]
+    assert rows_for_alice[0].proposal == {"id": "p1", "title": "T"}
+    assert rows_for_alice[1].result == {"issue_number": 9}
+    assert rows_for_alice[0].error is None
+    assert first.id < last.id
+    assert first.ts.tzinfo is not None
+    assert [entry.decision for entry in log.list_for("bob")] == ["refused"]
+
+
+def test_the_audit_table_refuses_a_decision_it_does_not_know(conn: psycopg.Connection) -> None:
+    create_agent_tables(conn)
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("INSERT INTO audit_log (\"user\", decision) VALUES (%s, %s)", ("alice", "approved-ish"))

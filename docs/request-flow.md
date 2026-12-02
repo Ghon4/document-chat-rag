@@ -24,6 +24,14 @@ The Chat screen streams. `POST /chat` is the same call without streaming.
 6. Otherwise the close chunks and the question go to the model. The reply is validated and returned with those chunks as `sources` and `grounded: true`. If the model itself answers with the refusal sentence, the response is the refusal instead.
 7. A refusal is a normal response, not an error. The screen shows it on its own card. There is no automatic retry; the screen offers one.
 
+## Approvals
+
+1. `ApprovalsScreen` (the Actions tab) calls `ChatApi.listProposals`, which sends `GET /agent/proposals?user=...`. `agent_proposals()` in `main.py` returns that user's own proposals from the `proposals` table, newest first.
+2. Tapping one opens `ProposalDetailScreen`, which shows the repo, title, body and the agent's reason. Nothing has been sent to GitHub at this point.
+3. Approve calls `ChatApi.approveProposal`, which posts `{"proposal_id", "user"}` to `POST /agent/execute`. `execute_proposal` (`src/python_ai/approval.py`) re-checks the allow-check, claims the proposal, makes the one GitHub call through `GitHubIssueClient`, stores the issue's URL and number, and writes an audit row. The screen shows the link. Approving an already executed proposal returns the stored result.
+4. Reject calls `ChatApi.rejectProposal`, which posts to `POST /agent/reject`. The decision is stored and audited and nothing is sent.
+5. A failure (GitHub refused or did not answer, or the server could not be reached) shows the server's fixed message with a Retry that repeats the same decision. A failed approval can be approved again; a rejected or executed proposal cannot be changed.
+
 ## Documents
 
 1. `DocumentsScreen` calls `ChatApi.listDocuments` (`client/lib/documents_screen.dart`).

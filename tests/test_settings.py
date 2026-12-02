@@ -81,6 +81,29 @@ def test_github_repo_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatc
     assert load_settings().github_repo == "mghon/python-ai"
 
 
+def test_the_github_token_is_unset_by_default() -> None:
+    assert load_settings({}).github_token is None
+
+
+def test_the_github_token_is_read_and_trimmed() -> None:
+    assert load_settings({"GITHUB_TOKEN": "  github_pat_abc \n"}).github_token == "github_pat_abc"
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_a_blank_github_token_counts_as_unset(value: str) -> None:
+    assert load_settings({"GITHUB_TOKEN": value}).github_token is None
+
+
+def test_the_github_token_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "github_pat_abc")
+
+    assert load_settings().github_token == "github_pat_abc"
+
+
+def test_repr_does_not_show_the_github_token() -> None:
+    assert "github_pat_secret" not in repr(load_settings({"GITHUB_TOKEN": "github_pat_secret"}))
+
+
 def test_the_agent_engine_is_the_graph_by_default() -> None:
     assert load_settings({}).agent_engine == "graph"
 

@@ -10,6 +10,8 @@ from python_ai.db import (
     MissingDatabaseUrl,
     add_owner_column,
     connect,
+    create_agent_tables,
+    load_agent_tables,
     load_db_settings,
     load_owner_upgrade,
     load_schema_template,
@@ -214,3 +216,39 @@ def test_dimension_is_read_from_one_real_embedding() -> None:
 def test_an_empty_embedding_is_not_a_dimension() -> None:
     with pytest.raises(ValueError):
         probe_dimension(lambda texts: [[] for _ in texts])
+
+
+# --- the agent tables ----------------------------------------------------------
+
+
+def test_the_agent_tables_sql_defines_proposals_and_the_audit_log() -> None:
+    sql = load_agent_tables()
+
+    assert "CREATE TABLE IF NOT EXISTS proposals" in sql
+    assert "CREATE TABLE IF NOT EXISTS audit_log" in sql
+    # "user" is a reserved word in Postgres, so the column is quoted.
+    assert sql.count('"user" text NOT NULL') == 2
+    for column in ("proposal jsonb", "decision text", "result jsonb", "error text", "ts timestamptz"):
+        assert column in sql
+    for status in ("pending", "approved", "rejected", "executed", "failed"):
+        assert f"'{status}'" in sql
+    for decision in ("proposed", "executed", "rejected", "failed", "refused"):
+        assert f"'{decision}'" in sql
+
+
+def test_the_agent_tables_are_created_when_missing() -> None:
+    conn = FakeConn(has_owner=False)
+
+    assert create_agent_tables(conn) is True  # type: ignore[arg-type]
+
+    assert conn.executed[1] == load_agent_tables()
+    assert conn.commits == 1
+
+
+def test_the_agent_tables_are_left_alone_when_both_exist() -> None:
+    conn = FakeConn(has_owner=True)
+
+    assert create_agent_tables(conn) is False  # type: ignore[arg-type]
+
+    assert len(conn.executed) == 1
+    assert conn.commits == 0

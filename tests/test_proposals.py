@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from python_ai.policy import PolicyViolation
 from python_ai.proposals import InMemoryProposalStore, ProposalNotFound, ProposalStore
-from python_ai.schemas import ActionProposal, ProposalStatus
+from python_ai.schemas import ActionProposal, IssueResult, ProposalStatus
 
 REPO = "mghon/python-ai"
 
@@ -151,6 +151,64 @@ def test_a_pending_proposal_cannot_skip_approval() -> None:
         proposals.transition("alice", saved.id, "executed")
 
     assert proposals.get("alice", saved.id).status == "pending"
+
+
+# --- results, errors and the retry path ----------------------------------------
+
+ISSUE = IssueResult(issue_url="https://github.com/mghon/python-ai/issues/9", issue_number=9)
+
+
+def test_a_new_proposal_has_no_result_and_no_error() -> None:
+    saved = store().add("alice", proposal())
+
+    assert saved.result is None
+    assert saved.error is None
+
+
+def test_the_result_is_kept_with_the_executed_status() -> None:
+    proposals = store()
+    saved = proposals.add("alice", proposal())
+    proposals.transition("alice", saved.id, "approved")
+
+    executed = proposals.transition("alice", saved.id, "executed", result=ISSUE)
+
+    assert executed.result == ISSUE
+    assert proposals.get("alice", saved.id).result == ISSUE
+
+
+def test_a_failure_is_kept_with_its_message_and_a_retry_clears_it() -> None:
+    proposals = store()
+    saved = proposals.add("alice", proposal())
+    proposals.transition("alice", saved.id, "approved")
+
+    failed = proposals.transition("alice", saved.id, "failed", error="GitHub did not answer in time.")
+    retried = proposals.transition("alice", saved.id, "approved")
+    executed = proposals.transition("alice", saved.id, "executed", result=ISSUE)
+
+    assert (failed.status, failed.error) == ("failed", "GitHub did not answer in time.")
+    assert (retried.status, retried.error) == ("approved", None)
+    assert (executed.status, executed.error, executed.result) == ("executed", None, ISSUE)
+
+
+def test_an_executed_proposal_cannot_fail_or_be_retried() -> None:
+    proposals = store()
+    saved = proposals.add("alice", proposal())
+    proposals.transition("alice", saved.id, "approved")
+    proposals.transition("alice", saved.id, "executed", result=ISSUE)
+
+    for new_status in ("failed", "approved"):
+        with pytest.raises(PolicyViolation):
+            proposals.transition("alice", saved.id, new_status)  # type: ignore[arg-type]
+
+    assert proposals.get("alice", saved.id).result == ISSUE
+
+
+def test_a_pending_proposal_cannot_be_marked_failed() -> None:
+    proposals = store()
+    saved = proposals.add("alice", proposal())
+
+    with pytest.raises(PolicyViolation):
+        proposals.transition("alice", saved.id, "failed", error="x")
 
 
 @pytest.mark.parametrize(

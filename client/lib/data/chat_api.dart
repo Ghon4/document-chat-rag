@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../core/config.dart';
+import '../features/agent/domain/agent_models.dart';
 import '../features/ask/domain/ask_models.dart';
 import '../features/chat/domain/chat_models.dart';
 
@@ -227,6 +228,73 @@ class ChatApi {
     } on FormatException {
       throw const ChatApiException('Unexpected response shape from server.');
     }
+  }
+
+  /// Gets [user]'s proposals, newest first.
+  Future<List<AgentProposal>> listProposals(String user) async {
+    try {
+      final response = await _dio.get<Object?>(
+        '/agent/proposals',
+        queryParameters: {'user': user},
+      );
+      return proposalsFromJson(response.data);
+    } on DioException catch (error) {
+      throw _describeAgentError(error);
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
+    }
+  }
+
+  /// Approves a proposal with POST /agent/execute, which makes the server
+  /// create the issue. The server sends one request to GitHub per proposal and
+  /// answers a repeat with the stored result, so approving again is safe.
+  ///
+  /// There is no automatic retry: the screen offers it after a failure.
+  Future<AgentProposal> approveProposal(String id, String user) {
+    // The server calls GitHub before it answers.
+    return _decide('/agent/execute', id, user, const Duration(seconds: 30));
+  }
+
+  /// Rejects a pending proposal with POST /agent/reject. Nothing is sent to
+  /// GitHub.
+  Future<AgentProposal> rejectProposal(String id, String user) {
+    return _decide('/agent/reject', id, user, null);
+  }
+
+  Future<AgentProposal> _decide(
+    String path,
+    String id,
+    String user,
+    Duration? receiveTimeout,
+  ) async {
+    try {
+      final response = await _dio.post<Object?>(
+        path,
+        data: {'proposal_id': id, 'user': user},
+        options: receiveTimeout == null
+            ? null
+            : Options(receiveTimeout: receiveTimeout),
+      );
+      return AgentProposal.fromJson(response.data);
+    } on DioException catch (error) {
+      throw _describeAgentError(error);
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
+    }
+  }
+
+  /// The agent endpoints answer with a fixed, readable detail ('GitHub
+  /// rejected the token...', 'This proposal was rejected.'), so it is shown as
+  /// is. Without one, the generic message is used.
+  ChatApiException _describeAgentError(DioException error) {
+    final data = error.response?.data;
+    final detail = data is Map ? data['detail'] : null;
+    return ChatApiException(
+      detail is String && detail.isNotEmpty
+          ? detail
+          : _describeDioError(error),
+      retryable: _isRetryable(error),
+    );
   }
 
   bool _isRetryable(DioException error) {

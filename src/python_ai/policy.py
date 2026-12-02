@@ -3,7 +3,9 @@
 It runs in code, after the model has answered, so nothing the model writes or
 reads can widen it. A draft passes only if the action is the single allowed one
 and the repo is exactly the configured one. A stored proposal can only move
-forward through its statuses, one step at a time. Anything else raises
+forward through its statuses, one step at a time. The same action and repo check
+runs again when a stored proposal is about to execute, so a row that never
+passed the first check still cannot send anything. Anything else raises
 PolicyViolation and never takes effect.
 """
 
@@ -15,13 +17,16 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_ACTION: ActionName = "create_github_issue"
 
-# Each status change is allowed once. There is no way back and no way to skip
-# approval: only an approved proposal can be executed.
+# There is no way to skip approval: only an approved proposal can be executed or
+# marked failed. The one way back is failed -> approved, which is a person
+# approving again after a failed attempt. A rejected or executed proposal is final.
 _ALLOWED_TRANSITIONS: frozenset[tuple[ProposalStatus, ProposalStatus]] = frozenset(
     {
         ("pending", "approved"),
         ("pending", "rejected"),
         ("approved", "executed"),
+        ("approved", "failed"),
+        ("failed", "approved"),
     }
 )
 
@@ -54,6 +59,19 @@ def check_proposal(draft: ProposalDraft, allowed_repo: str) -> ActionProposal:
         body=draft.body,
         rationale=draft.rationale,
     )
+
+
+def check_execution(proposal: ActionProposal, allowed_repo: str) -> None:
+    """Raise PolicyViolation unless a stored proposal is still the one allowed action.
+
+    A stored proposal normally passed check_proposal already. This asks again at
+    the last moment, so a row that was changed or written another way cannot send
+    anything.
+    """
+    if proposal.action != ALLOWED_ACTION:
+        logger.warning("execution refused: action is not allowed")
+        raise PolicyViolation("The proposed action is not allowed.")
+    check_repo(proposal.repo, allowed_repo)
 
 
 def check_transition(current: ProposalStatus, new: ProposalStatus) -> None:

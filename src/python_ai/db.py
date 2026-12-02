@@ -13,6 +13,7 @@ RETRY_DELAY_SECONDS = 1.0
 
 SCHEMA_PATH = Path(__file__).with_name("sql") / "schema.sql"
 OWNER_UPGRADE_PATH = Path(__file__).with_name("sql") / "add_owner.sql"
+AGENT_TABLES_PATH = Path(__file__).with_name("sql") / "agent_tables.sql"
 DIMENSION_PLACEHOLDER = "{{dimension}}"
 
 # Who owns chunks when no owner is given. The SQL files use the same value.
@@ -78,6 +79,10 @@ def load_owner_upgrade() -> str:
     return OWNER_UPGRADE_PATH.read_text(encoding="utf-8")
 
 
+def load_agent_tables() -> str:
+    return AGENT_TABLES_PATH.read_text(encoding="utf-8")
+
+
 def render_schema(template: str, dimension: int) -> str:
     if dimension < 1:
         raise ValueError("the vector dimension must be at least 1")
@@ -100,6 +105,23 @@ def migrate(conn: psycopg.Connection, embed: Embedder) -> bool:
     if row is not None and row[0]:
         return False
     conn.execute(render_schema(load_schema_template(), probe_dimension(embed)))
+    conn.commit()
+    return True
+
+
+def create_agent_tables(conn: psycopg.Connection) -> bool:
+    """Create the proposals and audit_log tables if either is missing.
+
+    Returns True if the SQL ran, False if both tables were already there. The
+    SQL is safe to run again, so a half-created set is completed.
+    """
+    row = conn.execute(
+        "SELECT to_regclass(current_schema() || '.proposals') IS NOT NULL "
+        "AND to_regclass(current_schema() || '.audit_log') IS NOT NULL",
+    ).fetchone()
+    if row is not None and row[0]:
+        return False
+    conn.execute(load_agent_tables())
     conn.commit()
     return True
 

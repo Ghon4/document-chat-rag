@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated
 
 import psycopg
@@ -10,9 +11,20 @@ from fastapi.responses import StreamingResponse
 
 from python_ai.agent import StepLimitReached, run_agent
 from python_ai.agent_graph import ClientFactory, ToolFailure, run_agent_graph, stdio_client_factory
+from python_ai.approval import (
+    ExecutionFailed,
+    ProposalConflict,
+    execute_proposal,
+    record_proposal,
+    record_refusal,
+    reject_proposal,
+)
 from python_ai.ask import answer_question
-from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
+from python_ai.audit import AuditLog, PgAuditLog
+from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl, load_db_settings
+from python_ai.db import connect as connect_database
 from python_ai.documents import DocumentLister, list_from_database
+from python_ai.github_client import GitHubIssueClient, IssueCreator
 from python_ai.llm import (
     LLMError,
     LLMProvider,
@@ -22,15 +34,20 @@ from python_ai.llm import (
 )
 from python_ai.policy import PolicyViolation
 from python_ai.providers.gemini import GeminiProvider
+from python_ai.proposals import PgProposalStore, ProposalNotFound, ProposalStore, StoredProposal
 from python_ai.retrieval import Retriever, retrieve_from_database
 from python_ai.schemas import (
     AskRequest,
     AskResponse,
     ChatRequest,
     ChatResponse,
+    DecisionRequest,
     DocumentsQuery,
     DocumentsResponse,
     ProposalResponse,
+    ProposalsQuery,
+    ProposalsResponse,
+    ProposalView,
     ProposeRequest,
 )
 from python_ai.settings import AgentEngine, load_settings
@@ -160,6 +177,62 @@ def get_tool_connector() -> ClientFactory:
     return stdio_client_factory
 
 
+def get_connection() -> Iterator[psycopg.Connection]:
+    """One database connection for the request, closed when it ends.
+
+    The proposal store and the audit log share it, so a request opens one.
+    """
+    try:
+        conn = connect_database(load_db_settings())
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_proposal_store(conn: Annotated[psycopg.Connection, Depends(get_connection)]) -> ProposalStore:
+    return PgProposalStore(conn)
+
+
+def get_audit_log(conn: Annotated[psycopg.Connection, Depends(get_connection)]) -> AuditLog:
+    return PgAuditLog(conn)
+
+
+def get_issue_creator() -> IssueCreator:
+    """The GitHub client, built from GITHUB_REPO and GITHUB_TOKEN. 503 if either is missing."""
+    settings = load_settings()
+    if settings.github_repo is None:
+        raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
+    if settings.github_token is None:
+        raise HTTPException(status_code=503, detail="GITHUB_TOKEN is not set. Add it to .env.")
+    return GitHubIssueClient(settings.github_repo, settings.github_token)
+
+
+@contextmanager
+def store_errors(action: str) -> Iterator[None]:
+    """Report a database failure as a 503 that does not repeat the driver's message."""
+    try:
+        yield
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("%s failed while using the proposal store", action)
+        raise HTTPException(status_code=503, detail="The proposal store could not be used.") from None
+
+
+def proposal_view(record: StoredProposal) -> ProposalView:
+    result = record.result
+    return ProposalView(
+        **record.proposal.model_dump(),
+        id=record.id,
+        status=record.status,
+        issue_url=result.issue_url if result else None,
+        issue_number=result.issue_number if result else None,
+        error=record.error,
+    )
+
+
 @app.post("/agent/propose", response_model=ProposalResponse)
 def agent_propose(
     body: ProposeRequest,
@@ -168,6 +241,8 @@ def agent_propose(
     repo: Annotated[str | None, Depends(get_github_repo)],
     engine: Annotated[AgentEngine, Depends(get_agent_engine)],
     connect: Annotated[ClientFactory, Depends(get_tool_connector)],
+    store: Annotated[ProposalStore, Depends(get_proposal_store)],
+    audit: Annotated[AuditLog, Depends(get_audit_log)],
 ) -> ProposalResponse:
     if repo is None:
         raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
@@ -176,8 +251,9 @@ def agent_propose(
             result = run_agent(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
         else:
             result = run_agent_graph(body.goal, body.user, repo, provider=provider, connect=connect)
-        return ProposalResponse(**result.proposal.model_dump(), trace=result.trace)
     except PolicyViolation as exc:
+        with store_errors("propose"):
+            record_refusal(body.user, str(exc), audit=audit)
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except (StepLimitReached, ToolFailure) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
@@ -196,6 +272,70 @@ def agent_propose(
         raise HTTPException(status_code=504, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+    with store_errors("propose"):
+        record = record_proposal(body.user, result.proposal, store=store, audit=audit)
+    return ProposalResponse(
+        **result.proposal.model_dump(), id=record.id, status=record.status, trace=result.trace
+    )
+
+
+@app.get("/agent/proposals", response_model=ProposalsResponse)
+def agent_proposals(
+    query: Annotated[ProposalsQuery, Query()],
+    store: Annotated[ProposalStore, Depends(get_proposal_store)],
+) -> ProposalsResponse:
+    """The user's own proposals, newest first."""
+    with store_errors("list proposals"):
+        records = store.list_for(query.user)
+    return ProposalsResponse(proposals=[proposal_view(record) for record in reversed(records)])
+
+
+@app.post("/agent/execute", response_model=ProposalView)
+def agent_execute(
+    body: DecisionRequest,
+    store: Annotated[ProposalStore, Depends(get_proposal_store)],
+    audit: Annotated[AuditLog, Depends(get_audit_log)],
+    github: Annotated[IssueCreator, Depends(get_issue_creator)],
+    repo: Annotated[str | None, Depends(get_github_repo)],
+) -> ProposalView:
+    """Approve a proposal. This is the only way an issue is ever created.
+
+    It sends one request to GitHub, once per proposal. Approving the same id
+    again returns the stored result.
+    """
+    if repo is None:
+        raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
+    try:
+        with store_errors("execute"):
+            record = execute_proposal(
+                body.user, body.proposal_id, repo=repo, store=store, audit=audit, github=github
+            )
+    except ProposalNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except PolicyViolation as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    except ProposalConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ExecutionFailed as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    return proposal_view(record)
+
+
+@app.post("/agent/reject", response_model=ProposalView)
+def agent_reject(
+    body: DecisionRequest,
+    store: Annotated[ProposalStore, Depends(get_proposal_store)],
+    audit: Annotated[AuditLog, Depends(get_audit_log)],
+) -> ProposalView:
+    """Reject a pending proposal. Nothing is sent to GitHub."""
+    try:
+        with store_errors("reject"):
+            record = reject_proposal(body.user, body.proposal_id, store=store, audit=audit)
+    except ProposalNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ProposalConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return proposal_view(record)
 
 
 def get_document_lister() -> DocumentLister:

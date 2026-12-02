@@ -7,6 +7,7 @@ from python_ai.policy import (
     ALLOWED_ACTION,
     PolicyViolation,
     check_proposal,
+    check_execution,
     check_repo,
     check_transition,
 )
@@ -164,17 +165,52 @@ def test_check_repo_rejects_anything_else_without_echoing_it(repo: str) -> None:
 
 # --- status changes ------------------------------------------------------------
 
-ALL_STATUSES: list[ProposalStatus] = ["pending", "approved", "rejected", "executed"]
-ALLOWED_CHANGES = {("pending", "approved"), ("pending", "rejected"), ("approved", "executed")}
+ALL_STATUSES: list[ProposalStatus] = ["pending", "approved", "rejected", "executed", "failed"]
+ALLOWED_CHANGES = {
+    ("pending", "approved"),
+    ("pending", "rejected"),
+    ("approved", "executed"),
+    ("approved", "failed"),
+    ("failed", "approved"),
+}
 
 
 @pytest.mark.parametrize(
     ("current", "new"),
     [(current, new) for current in ALL_STATUSES for new in ALL_STATUSES],
 )
-def test_only_three_forward_status_changes_are_allowed(current: ProposalStatus, new: ProposalStatus) -> None:
+def test_only_the_listed_status_changes_are_allowed(current: ProposalStatus, new: ProposalStatus) -> None:
     if (current, new) in ALLOWED_CHANGES:
         check_transition(current, new)
     else:
         with pytest.raises(PolicyViolation):
             check_transition(current, new)
+
+
+# --- the check made again at execution time ------------------------------------
+
+
+def stored_proposal(**changes: Any) -> ActionProposal:
+    fields: dict[str, Any] = draft().model_dump() | changes
+    return ActionProposal.model_construct(**fields)
+
+
+def test_a_stored_proposal_for_the_allowed_action_and_repo_may_execute() -> None:
+    check_execution(stored_proposal(), REPO)
+
+
+@pytest.mark.parametrize("repo", ["someone-else/python-ai", "MGHON/python-ai", f" {REPO}", ""])
+def test_a_stored_proposal_for_another_repo_may_not_execute(repo: str) -> None:
+    with pytest.raises(PolicyViolation, match="repo") as caught:
+        check_execution(stored_proposal(repo=repo), REPO)
+
+    assert "python-ai" not in str(caught.value)
+
+
+@pytest.mark.parametrize("action", ["close_github_issue", "run_shell", "Create_GitHub_Issue", ""])
+def test_a_stored_proposal_for_another_action_may_not_execute(action: str) -> None:
+    with pytest.raises(PolicyViolation, match="action") as caught:
+        check_execution(stored_proposal(action=action), REPO)
+
+    if action:
+        assert action not in str(caught.value)

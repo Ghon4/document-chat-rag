@@ -24,6 +24,7 @@ from python_ai.db import (
     MissingDatabaseUrl,
     add_owner_column,
     connect,
+    create_agent_tables,
     load_db_settings,
     migrate,
 )
@@ -83,7 +84,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser(
         "migrate",
-        help="create the chunks table if it does not exist, or add the owner column to an older one",
+        help=(
+            "create the chunks table if it does not exist, or add the owner column to an older one, "
+            "and create the proposals and audit_log tables"
+        ),
     )
 
     ingest_parser = commands.add_parser("ingest", help="chunk, embed and store the corpus")
@@ -131,9 +135,15 @@ def _migrate(env: Mapping[str, str]) -> int:
     with connect(db_settings) as conn:
         created = migrate(conn, provider.embed)
         upgraded = add_owner_column(conn)
+        agent_tables = create_agent_tables(conn)
     print("created the chunks table" if created else "the chunks table already exists")
     if upgraded:
         print(f"added the owner column; existing chunks now belong to '{DEFAULT_OWNER}'")
+    print(
+        "created the proposals and audit_log tables"
+        if agent_tables
+        else "the proposals and audit_log tables already exist"
+    )
     return 0
 
 

@@ -35,4 +35,22 @@ void main() {
     expect(find.text('notes.md'), findsOneWidget);
     expect(find.text('3 chunks'), findsOneWidget);
   });
+
+  testWidgets('has an Actions tab that lists the proposals waiting for approval',
+      (tester) async {
+    final api = FakeApi(onProposals: (user) async => const [pendingProposal]);
+    await tester.pumpWidget(MaterialApp(home: HomeShell(api: api)));
+
+    expect(api.proposalsListed, isEmpty);
+
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text('Actions'),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(api.proposalsListed, hasLength(1));
+    expect(find.text('Mention the eval report in the README'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+  });
 }

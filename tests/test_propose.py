@@ -6,11 +6,21 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from approval_support import FakeIssueCreator
 from fakes import FakeProvider, ScriptedProvider
 from graph_support import InProcessTools
+from python_ai.audit import InMemoryAuditLog
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.llm import LLMProvider, ProviderError, ProviderNotConfigured, ProviderTimeout
-from python_ai.main import get_github_repo, get_retriever, get_tool_connector
+from python_ai.main import (
+    get_audit_log,
+    get_github_repo,
+    get_issue_creator,
+    get_proposal_store,
+    get_retriever,
+    get_tool_connector,
+)
+from python_ai.proposals import InMemoryProposalStore
 from python_ai.search import DEFAULT_K, Hit
 
 ClientFor = Callable[[LLMProvider], TestClient]
@@ -52,11 +62,21 @@ def propose_client(
     provider: LLMProvider,
     retriever: FakeRetriever,
     repo: str | None = REPO,
+    store: InMemoryProposalStore | None = None,
+    audit: InMemoryAuditLog | None = None,
+    github: FakeIssueCreator | None = None,
 ) -> TestClient:
     client = client_for(provider)
     overrides = client.app.dependency_overrides  # type: ignore[attr-defined]
     overrides[get_retriever] = lambda: retriever
     overrides[get_github_repo] = lambda: repo
+    # Proposals and the audit log stay in memory here, and GitHub is a fake that counts calls.
+    proposals = store or InMemoryProposalStore()
+    log = audit or InMemoryAuditLog()
+    creator = github or FakeIssueCreator()
+    overrides[get_proposal_store] = lambda: proposals
+    overrides[get_audit_log] = lambda: log
+    overrides[get_issue_creator] = lambda: creator
     # The graph is the default engine. Its tools run in this process, on the same fake retriever.
     overrides[get_tool_connector] = lambda: InProcessTools(retriever)
     return client
@@ -75,7 +95,10 @@ def test_the_response_json_has_a_stable_shape(client_for: ClientFor) -> None:
     response = client.post("/agent/propose", json=body())
 
     assert response.status_code == 200
-    assert response.json() == {
+    payload = response.json()
+    assert len(payload.pop("id")) == 32
+    assert payload == {
+        "status": "pending",
         "action": "create_github_issue",
         "repo": REPO,
         "title": "Mention the eval report in the README",
@@ -241,11 +264,64 @@ def test_a_database_error_does_not_leak_its_message(client_for: ClientFor) -> No
     assert "db.example" not in response.text
 
 
-# --- nothing executes ----------------------------------------------------------
+# --- stored, audited, and never executed here ----------------------------------
 
 
-@pytest.mark.parametrize("path", ["/agent/execute", "/agent/approve"])
-def test_there_is_no_way_to_execute_a_proposal(client_for: ClientFor, path: str) -> None:
+def test_the_proposal_is_stored_pending_for_the_user_and_audited_as_proposed(client_for: ClientFor) -> None:
+    store = InMemoryProposalStore()
+    audit = InMemoryAuditLog()
+    client = propose_client(
+        client_for, FakeProvider(model_json()), FakeRetriever([NEAR]), store=store, audit=audit
+    )
+
+    response = client.post("/agent/propose", json=body())
+
+    proposal_id = response.json()["id"]
+    stored = store.get("alice", proposal_id)
+    assert stored.status == "pending"
+    assert stored.proposal.title == "Mention the eval report in the README"
+    assert store.list_for("bob") == []
+    [entry] = audit.list_for("alice")
+    assert entry.decision == "proposed"
+    assert entry.proposal is not None
+    assert entry.proposal["id"] == proposal_id
+    assert entry.proposal["repo"] == REPO
+
+
+def test_proposing_never_calls_github(client_for: ClientFor) -> None:
+    github = FakeIssueCreator()
+    client = propose_client(
+        client_for, FakeProvider(model_json()), FakeRetriever([NEAR]), github=github
+    )
+
+    assert client.post("/agent/propose", json=body()).status_code == 200
+
+    assert github.calls == []
+
+
+def test_a_refused_proposal_is_audited_and_not_stored(client_for: ClientFor) -> None:
+    store = InMemoryProposalStore()
+    audit = InMemoryAuditLog()
+    client = propose_client(
+        client_for,
+        FakeProvider(model_json(repo="someone-else/python-ai")),
+        FakeRetriever([NEAR]),
+        store=store,
+        audit=audit,
+    )
+
+    response = client.post("/agent/propose", json=body())
+
+    assert response.status_code == 403
+    assert store.list_for("alice") == []
+    [entry] = audit.list_for("alice")
+    assert entry.decision == "refused"
+    assert entry.proposal is None
+    assert entry.error == response.json()["detail"]
+    assert "someone-else" not in (entry.error or "")
+
+
+def test_there_is_no_separate_approve_route(client_for: ClientFor) -> None:
     client = propose_client(client_for, FakeProvider(model_json()), FakeRetriever([NEAR]))
 
-    assert client.post(path, json=body()).status_code == 404
+    assert client.post("/agent/approve", json=body()).status_code == 404

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import python_ai.agent_graph
+from approval_support import use_in_memory_storage
 from fakes import FakeProvider, ScriptedProvider
 from graph_support import InProcessTools
 from python_ai.agent import MAX_AGENT_STEPS, MAX_OBSERVATION_CHARS, StepLimitReached, run_agent
@@ -405,6 +406,7 @@ def graph_client(
     overrides[get_retriever] = lambda: retriever
     overrides[get_github_repo] = lambda: REPO
     overrides[get_tool_connector] = lambda: tools
+    use_in_memory_storage(client)
     if engine is not None:
         overrides[get_agent_engine] = lambda: engine
     return client, tools
@@ -420,7 +422,8 @@ def test_the_default_engine_is_the_graph_and_the_response_keeps_its_shape(client
     assert response.status_code == 200
     payload = response.json()
     assert {key: payload[key] for key in PROPOSAL} == PROPOSAL
-    assert set(payload) == set(PROPOSAL) | {"trace"}
+    assert set(payload) == set(PROPOSAL) | {"id", "status", "trace"}
+    assert payload["status"] == "pending"
     assert [step["step"] for step in payload["trace"]] == [1, 2, 3]
     assert [step["tool"] for step in payload["trace"]] == ["search_docs", "create_github_issue", None]
     assert set(payload["trace"][0]) == {"step", "thought", "tool", "args", "observation"}
@@ -437,6 +440,8 @@ def test_the_loop_engine_gives_the_same_response_without_the_tool_server(client_
     looped_client, tools = graph_client(client_for, ScriptedProvider(*script), retriever, engine="loop")
     looped = looped_client.post("/agent/propose", json=body()).json()
 
+    # Every proposal gets its own id, so only the ids differ.
+    assert looped.pop("id") != graphed.pop("id")
     assert looped == graphed
     assert tools.calls == []
     assert retriever.calls == [("eval report", "alice", DEFAULT_K)]
@@ -525,8 +530,7 @@ def test_a_bad_request_never_starts_the_tool_server(client_for: ClientFor) -> No
     assert tools.calls == []
 
 
-@pytest.mark.parametrize("path", ["/agent/execute", "/agent/approve"])
-def test_the_graph_adds_no_way_to_execute_a_proposal(client_for: ClientFor, path: str) -> None:
+def test_the_graph_adds_no_way_to_approve_a_proposal(client_for: ClientFor) -> None:
     client, _ = graph_client(client_for, FakeProvider(finish()), FakeRetriever([NEAR]))
 
-    assert client.post(path, json=body()).status_code == 404
+    assert client.post("/agent/approve", json=body()).status_code == 404

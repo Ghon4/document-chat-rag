@@ -83,6 +83,8 @@ uv sync
 | `LLM_MODEL` | no | Chat model for `/chat`, `/chat/stream` and `/ask`. `.env.example` sets `gemini-3.5-flash-lite`, which matches the committed eval report. Unset or blank falls back to `gemini-3.1-flash-lite` |
 | `LLM_EMBEDDING_MODEL` | no | Embedding model. Default: `gemini-embedding-001` |
 | `LLM_TIMEOUT_SECONDS` | no | Longest wait for one model attempt. Default: 20 |
+| `GITHUB_REPO` | no | The one repository the agent may propose an issue for, as `owner/name`. Without it the agent endpoints answer 503 |
+| `GITHUB_TOKEN` | no | A fine-grained token for that repository with only Issues: Read and write. Only `POST /agent/execute` uses it; without it that endpoint answers 503 |
 
 A 503, a timeout or any other temporary model failure is retried twice, with the wait doubling between tries.
 
@@ -98,7 +100,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 uv run python -m python_ai.cli migrate
 ```
 
-It is safe to run again. On a table from before owners existed, it adds the `owner` column (existing chunks become `public`'s) and widens the unique key to `(owner, source, chunk_index)`. The schema is in `src/python_ai/sql/schema.sql`; the upgrade is `src/python_ai/sql/add_owner.sql`.
+It is safe to run again. On a table from before owners existed, it adds the `owner` column (existing chunks become `public`'s) and widens the unique key to `(owner, source, chunk_index)`. The schema is in `src/python_ai/sql/schema.sql`; the upgrade is `src/python_ai/sql/add_owner.sql`. The same command creates the `proposals` and `audit_log` tables for the agent (`src/python_ai/sql/agent_tables.sql`).
 
 ## Run the backend
 

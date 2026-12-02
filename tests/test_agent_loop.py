@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 import python_ai.agent
 import python_ai.tools
+from approval_support import use_in_memory_storage
 from fakes import ScriptedProvider
 from python_ai.agent import (
     MAX_AGENT_STEPS,
@@ -318,6 +319,7 @@ def agent_client(
     overrides = client.app.dependency_overrides  # type: ignore[attr-defined]
     overrides[get_retriever] = lambda: retriever
     overrides[get_github_repo] = lambda: repo
+    use_in_memory_storage(client)
     # These tests are about the hand-written loop, so they select it explicitly.
     overrides[get_agent_engine] = lambda: "loop"
     return client
@@ -332,7 +334,8 @@ def test_the_response_is_the_proposal_plus_the_trace(client_for: ClientFor) -> N
     assert response.status_code == 200
     payload = response.json()
     assert {key: payload[key] for key in PROPOSAL} == PROPOSAL
-    assert set(payload) == set(PROPOSAL) | {"trace"}
+    assert set(payload) == set(PROPOSAL) | {"id", "status", "trace"}
+    assert payload["status"] == "pending"
     assert [step["step"] for step in payload["trace"]] == [1, 2, 3]
     assert [step["tool"] for step in payload["trace"]] == ["search_docs", "create_github_issue", None]
     assert set(payload["trace"][0]) == {"step", "thought", "tool", "args", "observation"}

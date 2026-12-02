@@ -27,6 +27,9 @@ class Settings:
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     # The one repository the agent may propose an issue for, as "owner/name".
     github_repo: str | None = None
+    # A fine-grained token with issues:write on that one repository. Only the
+    # GitHub client reads it, and it never appears in a repr, log or message.
+    github_token: str | None = field(default=None, repr=False)
     agent_engine: AgentEngine = DEFAULT_AGENT_ENGINE
 
 
@@ -69,6 +72,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         timeout_seconds=_parse_timeout(env.get("LLM_TIMEOUT_SECONDS")),
         github_repo=_parse_repo(env.get("GITHUB_REPO")),
+        github_token=(env.get("GITHUB_TOKEN") or "").strip() or None,
         agent_engine=_parse_engine(env.get("AGENT_ENGINE")),
     )
 

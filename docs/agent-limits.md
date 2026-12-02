@@ -2,7 +2,7 @@
 
 The agent does one thing: it can propose a new issue in one GitHub repository that I own. It never acts on its own. A person approves each issue before anything is created.
 
-At this stage the agent only proposes. There is no execute endpoint, no GitHub client and no GitHub token, so nothing can be created yet.
+The agent only proposes. An issue is created in one place only: `POST /agent/execute`, which runs when a person taps Approve in the app. Everything below describes the limits that apply on the way there.
 
 ## What the agent can touch
 
@@ -43,4 +43,24 @@ If `GITHUB_REPO` is missing or is not in `owner/name` form, settings read it as 
 
 **What MCP is for.** MCP (Model Context Protocol) is a standard way for one program to list and call tools that live in another program. Here the tools run in a small local server (`src/python_ai/mcp_server.py`) that the API starts as a child process and talks to over stdin and stdout. The graph does not call the tools directly. It asks the server what tools it has and calls them by name. That puts the tools behind a clear boundary: the server is fixed to one user and one repo when it starts, so no tool takes a user from the model, and it gets only the few settings it needs, not the API's whole environment. The same two tools could later be used by any other MCP client without being rewritten. The server is local only, and it offers the same two tools as before: `search_docs` reads, and `create_github_issue` stages and never sends.
 
-Nothing here adds a way to act. The server has no GitHub client and no token, there is still no execute endpoint, and the allow-check still runs on the graph's final proposal.
+Nothing here adds a way to act. The server has no GitHub client and no token, and the allow-check still runs on the graph's final proposal. The MCP tool still only stages.
+
+## Approval and execution
+
+A proposal that passes the allow-check is stored (the `proposals` table) as `pending`, with an id, and the app lists it. Nothing is sent to GitHub until a person acts on it.
+
+- **Approve** is `POST /agent/execute` with the proposal id. It makes exactly one request, `POST https://api.github.com/repos/{GITHUB_REPO}/issues`, with the title and body that were stored, and records the issue's URL and number. Approving the same id again returns the stored result and sends nothing, so one proposal can never create two issues.
+- **Reject** is `POST /agent/reject`. It records the decision and sends nothing. A rejected proposal can never be executed.
+- There is no other route, flag or request field that executes. Unknown fields in the request are refused.
+
+The checks, in order, when execute runs: the proposal must belong to the requesting user (another user's id answers like an unknown one); `check_execution` in `policy.py` asks again that it is the one allowed action in the configured repo, so a row that never passed the first check is refused with a 403 and nothing is sent; then the proposal moves from `pending` to `approved` in one atomic step, so two simultaneous approvals cannot both send; then the one call is made. The GitHub client (`src/python_ai/github_client.py`) checks the repo a third time and can only reach the create-issue endpoint of the repo it was built with.
+
+If the call fails, the proposal becomes `failed` with a fixed message, and a person can approve it again. The client never retries by itself, because a lost answer could hide a created issue. A proposal stuck as `approved` (the process died mid-call) is not executed again automatically: check the repository first.
+
+### The token
+
+`GITHUB_TOKEN` is a fine-grained personal access token limited to the one repository, with only Issues: Read and write. It is read from the environment by the GitHub client and nowhere else. It is not in the repr of the settings or the client, it is not passed to the tool server, and it is never logged. Error messages are fixed text chosen from the status code: they never include the token, the response body or the exception text. The only things kept from a success are the issue's URL and number.
+
+### The audit log
+
+Every decision writes one row to `audit_log` (id, ts, user, proposal, decision, result, error), and rows are only ever added: `proposed` (stored for approval), `executed` (approved and the issue exists), `rejected`, `failed` (approved and the call did not work) and `refused` (the allow-check turned something away, at propose or at execute). A repeat approval of an executed proposal is a read, not a decision, so it writes nothing.
