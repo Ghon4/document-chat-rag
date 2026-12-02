@@ -1,0 +1,147 @@
+{
+  "questions": [
+    {
+      "question": "How do I start a FastAPI app in development mode?",
+      "user": "public",
+      "expect": "answer",
+      "source": "fastapi-first-steps.md"
+    },
+    {
+      "question": "Where can I see the interactive API documentation of a FastAPI app?",
+      "user": "public",
+      "expect": "answer",
+      "source": "fastapi-first-steps.md"
+    },
+    {
+      "question": "How do I declare a request body in a FastAPI path operation?",
+      "user": "public",
+      "expect": "answer",
+      "source": "fastapi-request-body.md"
+    },
+    {
+      "question": "Can a FastAPI endpoint take a request body together with path and query parameters?",
+      "user": "public",
+      "expect": "answer",
+      "source": "fastapi-request-body.md"
+    },
+    {
+      "question": "How do I validate a dictionary against a Pydantic model?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "How do I forbid extra attributes on a Pydantic model?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "What is a RootModel in Pydantic?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "What is the difference between before and after field validators in Pydantic?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-validators.md"
+    },
+    {
+      "question": "How do I raise a validation error from inside a Pydantic validator?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-validators.md"
+    },
+    {
+      "question": "How do I run teardown code after a pytest fixture?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-fixtures.md"
+    },
+    {
+      "question": "What scopes can a pytest fixture have?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-fixtures.md"
+    },
+    {
+      "question": "What is an autouse fixture in pytest?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-fixtures.md"
+    },
+    {
+      "question": "How do I run one pytest test function with several sets of arguments?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-parametrize.md"
+    },
+    {
+      "question": "What is pytest_generate_tests used for?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-parametrize.md"
+    },
+    {
+      "question": "How do I install uv on Windows?",
+      "user": "public",
+      "expect": "answer",
+      "source": "uv-installation.md"
+    },
+    {
+      "question": "How do I upgrade uv to the latest version?",
+      "user": "public",
+      "expect": "answer",
+      "source": "uv-installation.md"
+    },
+    {
+      "question": "How do I add a dependency to a project with uv?",
+      "user": "public",
+      "expect": "answer",
+      "source": "uv-projects.md"
+    },
+    {
+      "question": "How do I add a development dependency with uv?",
+      "user": "public",
+      "expect": "answer",
+      "source": "uv-projects.md"
+    },
+    {
+      "question": "What is the capital of Australia?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "What is a good recipe for chocolate cake?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "Who wrote the play Hamlet?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I change a flat bicycle tire?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I use React hooks to manage component state?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I set up a Kubernetes ingress controller?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I tune the query planner in PostgreSQL?",
+      "user": "public",
+      "expect": "refuse"
+    }
+  ]
+}

@@ -98,6 +98,20 @@ The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user
 
 Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are used. If there are none, or the user has no chunks, the answer is `I do not have that in the ingested documents.` with `grounded: false`, no sources, and the chat model is not called.
 
+## Evals
+
+`evals/golden.json` holds 25 questions asked as the `public` user: 18 that the corpus answers (each names the file that must be cited) and 7 that must be refused. The eval sends them through the same code `/ask` uses and scores each one without a model judging it:
+
+- **refusal**: refused exactly when the golden set says so;
+- **citation**: the expected file is among the cited sources (answerable questions);
+- **groundedness**: at least `GROUNDEDNESS_THRESHOLD` (0.5, in `src/python_ai/evals.py`) of the answer's distinct content words appear in the chunks it cites (answerable questions).
+
+```bash
+uv run python -m python_ai.cli eval [--golden evals/golden.json] [--report evals/report.md] [--pause 4]
+```
+
+It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes `evals/report.md` (totals, a per-question table, the worst failures in full). A run costs 25 embeddings and at most 18 model calls and takes a few minutes: it pauses `--pause` seconds between questions, embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts. Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change.
+
 ## List the ingested documents
 
 `GET /documents?user=public` returns the files stored for that user with their chunk counts, sorted by file name. It uses the same owner filter as `/ask`, so a user only sees their own files.
