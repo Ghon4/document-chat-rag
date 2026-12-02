@@ -3,8 +3,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from python_ai.policy import ALLOWED_ACTION, PolicyViolation, check_proposal
-from python_ai.schemas import ActionProposal, ProposalDraft
+from python_ai.policy import (
+    ALLOWED_ACTION,
+    PolicyViolation,
+    check_proposal,
+    check_repo,
+    check_transition,
+)
+from python_ai.schemas import ActionProposal, ProposalDraft, ProposalStatus
 
 REPO = "mghon/python-ai"
 
@@ -139,3 +145,36 @@ def test_the_action_and_repo_are_compared_exactly_as_written() -> None:
 def test_a_draft_with_unusable_text_is_invalid(changes: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         draft(**changes)
+
+
+# --- the repo check on its own -------------------------------------------------
+
+
+def test_check_repo_accepts_exactly_the_configured_repo() -> None:
+    check_repo(REPO, REPO)
+
+
+@pytest.mark.parametrize("repo", ["someone-else/python-ai", "MGHON/python-ai", f" {REPO}", f"{REPO}/", ""])
+def test_check_repo_rejects_anything_else_without_echoing_it(repo: str) -> None:
+    with pytest.raises(PolicyViolation, match="repo") as caught:
+        check_repo(repo, REPO)
+
+    assert "python-ai" not in str(caught.value)
+
+
+# --- status changes ------------------------------------------------------------
+
+ALL_STATUSES: list[ProposalStatus] = ["pending", "approved", "rejected", "executed"]
+ALLOWED_CHANGES = {("pending", "approved"), ("pending", "rejected"), ("approved", "executed")}
+
+
+@pytest.mark.parametrize(
+    ("current", "new"),
+    [(current, new) for current in ALL_STATUSES for new in ALL_STATUSES],
+)
+def test_only_three_forward_status_changes_are_allowed(current: ProposalStatus, new: ProposalStatus) -> None:
+    if (current, new) in ALLOWED_CHANGES:
+        check_transition(current, new)
+    else:
+        with pytest.raises(PolicyViolation):
+            check_transition(current, new)

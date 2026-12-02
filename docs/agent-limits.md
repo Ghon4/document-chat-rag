@@ -26,4 +26,11 @@ Every execution, with no exceptions. A proposal is only a suggestion until a per
 
 The limits live in code, not in the prompt. After the model answers, `check_proposal` in `src/python_ai/policy.py` accepts a draft only if its action is exactly `create_github_issue` and its repo is exactly the configured one. Anything else is refused with a 403 and never reaches the response. Text inside retrieved documents is treated as reference material, and the check does not depend on the model following any instruction in it.
 
-If `GITHUB_REPO` is missing or is not in `owner/name` form, `POST /agent/propose` returns 503 and nothing runs.
+The agent runs as a small loop in `src/python_ai/agent.py`. The model asks for one of two tools each turn, and the loop runs it and records what came back in a trace that `POST /agent/propose` returns with the proposal:
+
+- `search_docs` reads the requesting user's own chunks.
+- `create_github_issue` is staged only. It builds the exact API call (method, path, JSON body) and returns it as text. Nothing is sent, and no code in the agent can send it.
+
+A run is cut off after `MAX_AGENT_STEPS` turns (6) and fails with a 502 instead of continuing. Tool arguments are validated before a tool runs, and the allow-check above runs again on the final proposal, so a run that ends out of bounds is refused with a 403.
+
+If `GITHUB_REPO` is missing or is not in `owner/name` form, settings read it as unset, so `POST /agent/propose` returns 503 with the detail `GITHUB_REPO is not set. Add it to .env.` and nothing runs.

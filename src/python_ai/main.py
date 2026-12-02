@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from python_ai.agent import StepLimitReached, run_agent
 from python_ai.ask import answer_question
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.documents import DocumentLister, list_from_database
@@ -19,17 +20,16 @@ from python_ai.llm import (
     validate_reply,
 )
 from python_ai.policy import PolicyViolation
-from python_ai.propose import propose_action
 from python_ai.providers.gemini import GeminiProvider
 from python_ai.retrieval import Retriever, retrieve_from_database
 from python_ai.schemas import (
-    ActionProposal,
     AskRequest,
     AskResponse,
     ChatRequest,
     ChatResponse,
     DocumentsQuery,
     DocumentsResponse,
+    ProposalResponse,
     ProposeRequest,
 )
 from python_ai.settings import load_settings
@@ -151,19 +151,22 @@ def get_github_repo() -> str | None:
     return load_settings().github_repo
 
 
-@app.post("/agent/propose", response_model=ActionProposal)
+@app.post("/agent/propose", response_model=ProposalResponse)
 def agent_propose(
     body: ProposeRequest,
     provider: Annotated[LLMProvider, Depends(get_provider)],
     retrieve: Annotated[Retriever, Depends(get_retriever)],
     repo: Annotated[str | None, Depends(get_github_repo)],
-) -> ActionProposal:
+) -> ProposalResponse:
     if repo is None:
         raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
     try:
-        return propose_action(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
+        result = run_agent(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
+        return ProposalResponse(**result.proposal.model_dump(), trace=result.trace)
     except PolicyViolation as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
+    except StepLimitReached as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
     except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except psycopg.Error:

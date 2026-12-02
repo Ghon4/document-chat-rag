@@ -27,6 +27,31 @@ class FakeProvider(LLMProvider):
         yield self.complete(message)
 
 
+class ScriptedProvider(LLMProvider):
+    """Answers each call with the next scripted reply. Never touches the network.
+
+    Calling it more often than the script allows fails the test, unless
+    repeat_last is set, which answers every extra call with the last reply.
+    """
+
+    def __init__(self, *replies: str, repeat_last: bool = False) -> None:
+        self.replies = list(replies)
+        self.repeat_last = repeat_last
+        self.messages: list[str] = []
+
+    def complete(self, message: str) -> str:
+        self.messages.append(message)
+        index = len(self.messages) - 1
+        if index < len(self.replies):
+            return self.replies[index]
+        if self.repeat_last and self.replies:
+            return self.replies[-1]
+        raise AssertionError("the scripted model was called more often than scripted")
+
+    def stream(self, message: str) -> Iterator[str]:
+        yield self.complete(message)
+
+
 class MockReplyProvider(LLMProvider):
     """Answers with the old deterministic mock text and reports it as "mock"."""
 

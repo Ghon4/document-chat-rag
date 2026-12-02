@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -130,3 +130,23 @@ class ActionProposal(BaseModel):
     title: str
     body: str
     rationale: str
+
+
+# Where a stored proposal stands. See policy.py for the moves that are allowed.
+ProposalStatus = Literal["pending", "approved", "rejected", "executed"]
+
+
+class TraceStep(BaseModel):
+    """One turn of the agent loop. The final turn has no tool."""
+
+    step: int
+    thought: str
+    tool: str | None
+    args: dict[str, Any]
+    observation: str
+
+
+class ProposalResponse(ActionProposal):
+    """What /agent/propose returns: the checked proposal and how the agent got there."""
+
+    trace: list[TraceStep]
