@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'chat_api.dart';
+import 'chat_bubble.dart';
 import 'config.dart';
 import 'page_body.dart';
 import 'theme.dart';
@@ -20,7 +21,12 @@ class _ChatScreenState extends State<ChatScreen> {
   late final ChatApi _api = widget.api ?? ChatApi();
   final TextEditingController _controller = TextEditingController();
 
+  final ScrollController _scroll = ScrollController();
+
   _ChatUiState _state = _ChatUiState.idle;
+
+  /// Presentation only: the message shown as the user bubble.
+  String? _sentMessage;
   String? _reply;
   String? _source;
   String? _error;
@@ -29,7 +35,16 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _controller.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Keeps the newest streamed text in view once the bubble outgrows the area.
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   Future<void> _send() async {
@@ -38,6 +53,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _state = _ChatUiState.error;
         _error = 'Enter a message before sending.';
+        _sentMessage = null;
         _reply = null;
         _source = null;
       });
@@ -47,6 +63,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _state = _ChatUiState.loading;
       _error = null;
+      _sentMessage = message;
       _reply = null;
       _source = null;
     });
@@ -64,6 +81,7 @@ class _ChatScreenState extends State<ChatScreen> {
               _state = _ChatUiState.streaming;
               _reply = (_reply ?? '') + text;
             });
+            _scrollToEnd();
           case ChatStreamDone(:final source):
             finished = true;
             setState(() {
@@ -114,6 +132,13 @@ class _ChatScreenState extends State<ChatScreen> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: _scroll,
+                child: _buildConversation(context),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _controller,
               minLines: 2,
@@ -123,26 +148,50 @@ class _ChatScreenState extends State<ChatScreen> {
               onSubmitted: (_) => _send(),
             ),
             const SizedBox(height: AppSpacing.sm),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Simulate server failure (?fail=true)'),
-              value: _simulateFailure,
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() => _simulateFailure = value),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            FilledButton(
-              onPressed: _busy ? null : _send,
-              child: const Text('Send'),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Expanded(
-              child: SingleChildScrollView(child: _buildStatus(context)),
+            Row(
+              children: [
+                Expanded(
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Simulate server failure (?fail=true)'),
+                    value: _simulateFailure,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _simulateFailure = value),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                FilledButton(
+                  onPressed: _busy ? null : _send,
+                  child: const Text('Send'),
+                ),
+              ],
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// The conversation: the sent message as a user bubble, then whatever the
+  /// current state puts under it.
+  Widget _buildConversation(BuildContext context) {
+    if (_state == _ChatUiState.idle) {
+      return Text(
+        'Send a message to talk to the mock API.',
+        style: Theme.of(context).textTheme.bodyLarge,
+      );
+    }
+    final sent = _sentMessage;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sent != null) ...[
+          ChatBubble.user(text: sent),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        _buildStatus(context),
+      ],
     );
   }
 
@@ -151,30 +200,26 @@ class _ChatScreenState extends State<ChatScreen> {
     final textTheme = theme.textTheme;
     switch (_state) {
       case _ChatUiState.idle:
-        return Text(
-          'Send a message to talk to the mock API.',
-          style: textTheme.bodyLarge,
-        );
+        return const SizedBox.shrink(); // handled in _buildConversation
       case _ChatUiState.loading:
         return const Center(child: CircularProgressIndicator());
       case _ChatUiState.streaming:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Reply', style: textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.sm),
-            Text(_reply ?? '', style: textTheme.bodyLarge),
-          ],
-        );
+        return ChatBubble.reply(text: _reply ?? '');
       case _ChatUiState.success:
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Reply', style: textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.sm),
-            Text(_reply ?? '', style: textTheme.bodyLarge),
-            const SizedBox(height: AppSpacing.md),
-            Text('Source: ${_source ?? ''}', style: textTheme.bodySmall),
+            ChatBubble.reply(text: _reply ?? ''),
+            const SizedBox(height: AppSpacing.xs),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: Text(
+                'Source: ${_source ?? ''}',
+                style: textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
           ],
         );
       case _ChatUiState.error:
@@ -188,10 +233,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            OutlinedButton(
-              onPressed: _send,
-              child: const Text('Retry'),
-            ),
+            OutlinedButton(onPressed: _send, child: const Text('Retry')),
           ],
         );
     }

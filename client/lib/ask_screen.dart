@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'answer_card.dart';
 import 'ask_models.dart';
 import 'chat_api.dart';
+import 'chat_bubble.dart';
 import 'config.dart';
 import 'error_state.dart';
 import 'page_body.dart';
@@ -81,15 +83,6 @@ class _AskScreenState extends State<AskScreen> {
     });
   }
 
-  void _showChunk(Citation citation) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => _ChunkSheet(citation: citation),
-    );
-  }
-
   bool get _busy => _state == _AskState.loading;
 
   @override
@@ -132,16 +125,31 @@ class _AskScreenState extends State<AskScreen> {
   }
 
   Widget _buildResult(BuildContext context) {
+    if (_state == _AskState.idle) {
+      return Text(
+        'Ask a question about your documents.',
+        style: Theme.of(context).textTheme.bodyLarge,
+      );
+    }
+    // Every other state starts with the question as a user bubble.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChatBubble.user(text: _lastQuestion),
+        const SizedBox(height: AppSpacing.md),
+        _buildOutcome(),
+      ],
+    );
+  }
+
+  Widget _buildOutcome() {
     switch (_state) {
       case _AskState.idle:
-        return Text(
-          'Ask a question about your documents.',
-          style: Theme.of(context).textTheme.bodyLarge,
-        );
+        return const SizedBox.shrink(); // handled in _buildResult
       case _AskState.loading:
         return const Center(child: CircularProgressIndicator());
       case _AskState.answer:
-        return _buildAnswer(context, _response!);
+        return AnswerCard(response: _response!);
       case _AskState.refusal:
         return _RefusalCard(text: _response!.answer);
       case _AskState.error:
@@ -151,31 +159,10 @@ class _AskScreenState extends State<AskScreen> {
         );
     }
   }
-
-  Widget _buildAnswer(BuildContext context, AskResponse response) {
-    final textTheme = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Answer', style: textTheme.titleMedium),
-        const SizedBox(height: AppSpacing.sm),
-        Text(response.answer, style: textTheme.bodyLarge),
-        const SizedBox(height: AppSpacing.md),
-        Text('Sources', style: textTheme.titleMedium),
-        for (final citation in response.sources)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.description_outlined),
-            title: Text('${citation.source}, chunk ${citation.chunkIndex}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _showChunk(citation),
-          ),
-      ],
-    );
-  }
 }
 
-/// The documents do not cover the question. Not an error, so it is neutral.
+/// The documents do not cover the question. Not an error, so it is a muted
+/// state: neutral surface, muted text and an icon, never the error colors.
 class _RefusalCard extends StatelessWidget {
   const _RefusalCard({required this.text});
 
@@ -187,51 +174,22 @@ class _RefusalCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Card(
       key: const Key('refusal-card'),
-      color: colors.surfaceContainerHighest,
+      color: colors.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline, color: colors.onSurfaceVariant),
+            Icon(Icons.search_off, color: colors.onSurfaceVariant),
             const SizedBox(width: AppSpacing.md),
-            Expanded(child: Text(text, style: theme.textTheme.bodyLarge)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The stored chunk behind one citation.
-class _ChunkSheet extends StatelessWidget {
-  const _ChunkSheet({required this.citation});
-
-  final Citation citation;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        key: const Key('chunk-sheet'),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          0,
-          AppSpacing.md,
-          AppSpacing.md,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(citation.source, style: textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Chunk ${citation.chunkIndex}',
-              style: textTheme.bodySmall,
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
             ),
-            const SizedBox(height: AppSpacing.md),
-            Text(citation.content, style: textTheme.bodyLarge),
           ],
         ),
       ),

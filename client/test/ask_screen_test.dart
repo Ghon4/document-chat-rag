@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/ask_models.dart';
 import 'package:python_ai_client/ask_screen.dart';
 import 'package:python_ai_client/chat_api.dart';
+import 'package:python_ai_client/theme.dart';
 
 import 'support/fake_api.dart';
 
@@ -18,11 +19,17 @@ void main() {
     pending = Completer<AskResponse>();
     api = FakeApi(onAsk: (request) => pending.future);
     return tester.pumpWidget(
-      MaterialApp(home: AskScreen(api: api, user: 'alice')),
+      MaterialApp(
+        theme: buildLightTheme(),
+        home: AskScreen(api: api, user: 'alice'),
+      ),
     );
   }
 
-  Future<void> ask(WidgetTester tester, [String question = 'What is a fixture?']) async {
+  Future<void> ask(
+    WidgetTester tester, [
+    String question = 'What is a fixture?',
+  ]) async {
     await tester.enterText(find.byType(TextField), question);
     await tester.tap(find.text('Ask question'));
     await tester.pump();
@@ -32,6 +39,7 @@ void main() {
     await pumpScreen(tester);
 
     expect(find.text('Ask a question about your documents.'), findsOneWidget);
+    expect(find.byKey(const Key('user-bubble')), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(api.asked, isEmpty);
   });
@@ -45,8 +53,9 @@ void main() {
     expect(find.text('Enter a question first.'), findsOneWidget);
   });
 
-  testWidgets('sends the trimmed question for the user and shows loading',
-      (tester) async {
+  testWidgets('sends the trimmed question for the user and shows loading', (
+    tester,
+  ) async {
     await pumpScreen(tester);
 
     await ask(tester, '  What is a fixture?  ');
@@ -58,7 +67,9 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Ask question'))
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Ask question'),
+          )
           .onPressed,
       isNull,
     );
@@ -79,9 +90,75 @@ void main() {
     expect(find.byKey(const Key('refusal-card')), findsNothing);
     expect(find.text('Retry'), findsNothing);
 
-    final answerY = tester.getTopLeft(find.text('A fixture provides test data.')).dy;
-    final sourceY = tester.getTopLeft(find.text('pytest-fixtures.md, chunk 3')).dy;
+    final answerY = tester
+        .getTopLeft(find.text('A fixture provides test data.'))
+        .dy;
+    final sourceY = tester
+        .getTopLeft(find.text('pytest-fixtures.md, chunk 3'))
+        .dy;
     expect(sourceY, greaterThan(answerY));
+  });
+
+  testWidgets('the question is a user bubble on the right, above the answer', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await ask(tester, 'What is a fixture?');
+
+    // While loading, the question is already shown.
+    final bubble = find.byKey(const Key('user-bubble'));
+    expect(
+      find.descendant(of: bubble, matching: find.text('What is a fixture?')),
+      findsOneWidget,
+    );
+
+    pending.complete(groundedAnswer);
+    await tester.pump();
+
+    expect(bubble, findsOneWidget);
+    final bubbleRect = tester.getRect(bubble);
+    final cardRect = tester.getRect(find.byKey(const Key('answer-card')));
+    expect(
+      bubbleRect.center.dx,
+      greaterThan(tester.getCenter(find.byType(Scaffold)).dx),
+    );
+    expect(cardRect.top, greaterThan(bubbleRect.bottom));
+  });
+
+  testWidgets('the answer card holds the answer text, then the source chips', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await ask(tester);
+    pending.complete(groundedAnswer);
+    await tester.pump();
+
+    final card = find.byKey(const Key('answer-card'));
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.text('A fixture provides test data.'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('Sources')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.byType(ActionChip)),
+      findsNWidgets(2),
+    );
+    expect(find.byType(ListTile), findsNothing);
+
+    final answerY = tester
+        .getTopLeft(find.text('A fixture provides test data.'))
+        .dy;
+    final labelY = tester.getTopLeft(find.text('Sources')).dy;
+    final chipY = tester.getTopLeft(find.byType(ActionChip).first).dy;
+    expect(labelY, greaterThan(answerY));
+    expect(chipY, greaterThan(labelY));
   });
 
   testWidgets('tapping a citation shows the stored chunk', (tester) async {
@@ -90,7 +167,10 @@ void main() {
     pending.complete(groundedAnswer);
     await tester.pump();
 
-    expect(find.text('Fixtures can be shared through conftest.py.'), findsNothing);
+    expect(
+      find.text('Fixtures can be shared through conftest.py.'),
+      findsNothing,
+    );
 
     await tester.tap(find.text('pytest-fixtures.md, chunk 4'));
     await tester.pumpAndSettle();
@@ -114,8 +194,9 @@ void main() {
     );
   });
 
-  testWidgets('a refusal is its own neutral card, with no citations or error',
-      (tester) async {
+  testWidgets('a refusal is its own neutral card, with no citations or error', (
+    tester,
+  ) async {
     await pumpScreen(tester);
     await ask(tester, 'What is the weather?');
 
@@ -132,8 +213,35 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Sources'), findsNothing);
+    expect(find.byKey(const Key('answer-card')), findsNothing);
     expect(find.byKey(const Key('error-state')), findsNothing);
     expect(find.text('Retry'), findsNothing);
+
+    // The question is still shown above the refusal.
+    expect(find.byKey(const Key('user-bubble')), findsOneWidget);
+    expect(
+      tester.getTopLeft(card).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(const Key('user-bubble'))).dy,
+      ),
+    );
+
+    // An icon plus the sentence, in muted theme colors.
+    final colors = Theme.of(tester.element(card)).colorScheme;
+    final icon = find.descendant(of: card, matching: find.byType(Icon));
+    expect(icon, findsOneWidget);
+    expect(tester.widget<Icon>(icon).icon, Icons.search_off);
+    expect(tester.widget<Icon>(icon).color, colors.onSurfaceVariant);
+    expect(
+      tester
+          .widget<Text>(
+            find.text('I do not have that in the ingested documents.'),
+          )
+          .style
+          ?.color,
+      colors.onSurfaceVariant,
+    );
+    expect(tester.widget<Card>(card).color, colors.surfaceContainerLow);
 
     // Not drawn in the error colours.
     final errorColor = Theme.of(tester.element(card)).colorScheme.error;
@@ -148,8 +256,9 @@ void main() {
     );
   });
 
-  testWidgets('an error shows its message and a retry that asks again',
-      (tester) async {
+  testWidgets('an error shows its message and a retry that asks again', (
+    tester,
+  ) async {
     await pumpScreen(tester);
     await ask(tester);
 
@@ -157,6 +266,7 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('error-state')), findsOneWidget);
+    expect(find.byKey(const Key('user-bubble')), findsOneWidget);
     expect(find.text('Server error (503).'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.byKey(const Key('refusal-card')), findsNothing);
@@ -178,8 +288,9 @@ void main() {
     expect(find.byKey(const Key('error-state')), findsNothing);
   });
 
-  testWidgets('an unexpected failure is still shown, not swallowed',
-      (tester) async {
+  testWidgets('an unexpected failure is still shown, not swallowed', (
+    tester,
+  ) async {
     await pumpScreen(tester);
     await ask(tester);
 
@@ -187,7 +298,10 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('error-state')), findsOneWidget);
-    expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsOneWidget,
+    );
     expect(find.text('Retry'), findsOneWidget);
   });
 
