@@ -79,9 +79,9 @@ def write_golden(tmp_path: Path, data: Any) -> Path:
     return path
 
 
-def test_the_set_is_18_answerable_and_7_refused() -> None:
-    assert EXPECTED_ANSWERABLE == 18
-    assert EXPECTED_REFUSALS == 7
+def test_the_set_is_22_answerable_and_9_refused() -> None:
+    assert EXPECTED_ANSWERABLE == 22
+    assert EXPECTED_REFUSALS == 9
 
 
 def test_a_valid_file_loads_in_file_order(tmp_path: Path) -> None:
@@ -89,7 +89,7 @@ def test_a_valid_file_loads_in_file_order(tmp_path: Path) -> None:
 
     loaded = load_golden_set(path)
 
-    assert len(loaded) == 25
+    assert len(loaded) == 31
     assert loaded[0].question == "Answerable question 0?"
     assert loaded[0].expect == "answer"
     assert loaded[0].source == SOURCE
@@ -129,12 +129,12 @@ def test_a_missing_file_is_reported_by_name(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("answerable", "refusals"),
-    [(17, 7), (18, 6), (19, 6), (0, 0), (18, 8)],
+    [(21, 9), (22, 8), (23, 8), (0, 0), (22, 10)],
 )
 def test_the_counts_must_match(tmp_path: Path, answerable: int, refusals: int) -> None:
     path = write_golden(tmp_path, {"questions": entries(answerable, refusals)})
 
-    with pytest.raises(GoldenSetError, match="18 answerable and 7"):
+    with pytest.raises(GoldenSetError, match="22 answerable and 9"):
         load_golden_set(path)
 
 
@@ -184,7 +184,7 @@ def test_a_source_that_is_not_in_the_corpus_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(GoldenSetError, match=SOURCE):
         load_golden_set(path, known_sources={"uv-projects.md"})
-    assert len(load_golden_set(path, known_sources={SOURCE})) == 25
+    assert len(load_golden_set(path, known_sources={SOURCE})) == 31
 
 
 def test_the_committed_golden_set_is_valid_and_cites_real_corpus_files() -> None:
@@ -192,7 +192,7 @@ def test_the_committed_golden_set_is_valid_and_cites_real_corpus_files() -> None
 
     loaded = load_golden_set(ROOT / "evals" / "golden.json", known_sources=known)
 
-    assert len(loaded) == 25
+    assert len(loaded) == 31
     assert {item.source for item in loaded if item.source} <= known
 
 

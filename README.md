@@ -100,7 +100,7 @@ Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python
 
 ## Evals
 
-`evals/golden.json` holds 25 questions asked as the `public` user: 18 that the corpus answers (each names the file that must be cited) and 7 that must be refused. The eval sends them through the same code `/ask` uses and scores each one without a model judging it:
+`evals/golden.json` holds 31 questions asked as the `public` user: 22 that the corpus answers (each names the file that must be cited; four of them need information from more than one chunk or file, and name the main one) and 9 that must be refused (two of them sound technical but are not covered, such as Django migrations and Celery). The eval sends them through the same code `/ask` uses and scores each one without a model judging it:
 
 - **refusal**: refused exactly when the golden set says so;
 - **citation**: the expected file is among the cited sources (answerable questions);
@@ -110,7 +110,7 @@ Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python
 uv run python -m python_ai.cli eval [--golden evals/golden.json] [--report evals/report.md] [--pause 4]
 ```
 
-It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes `evals/report.md` (totals, a per-question table, the worst failures in full). A run costs 25 embeddings and at most 18 model calls and takes a few minutes: it pauses `--pause` seconds between questions, embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts. Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change.
+It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes `evals/report.md` (totals, a per-question table, the worst failures in full). A run costs 31 embeddings and at most 22 model calls and takes a few minutes: it pauses `--pause` seconds between questions, embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts. Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change.
 
 ## List the ingested documents
 

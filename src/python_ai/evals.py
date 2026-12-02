@@ -29,8 +29,8 @@ from python_ai.llm import LLMError, ProviderNotConfigured
 from python_ai.schemas import AskResponse
 
 # The golden set is exactly this big, so a question cannot be dropped quietly.
-EXPECTED_ANSWERABLE = 18
-EXPECTED_REFUSALS = 7
+EXPECTED_ANSWERABLE = 22
+EXPECTED_REFUSALS = 9
 
 # An answer is grounded when at least this share of its distinct words, filler
 # words left out, also appear in the chunks it cites.

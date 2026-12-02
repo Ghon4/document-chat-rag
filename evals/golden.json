@@ -142,6 +142,40 @@
       "question": "How do I tune the query planner in PostgreSQL?",
       "user": "public",
       "expect": "refuse"
+    },
+    {
+      "question": "In FastAPI, how do I declare a request body model and add my own validation rule to one of its fields?",
+      "user": "public",
+      "expect": "answer",
+      "source": "fastapi-request-body.md"
+    },
+    {
+      "question": "How do I parametrize a pytest fixture, and how do I share one fixture instance across the whole test session?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pytest-fixtures.md"
+    },
+    {
+      "question": "How do I add pytest to a uv project as a development dependency, and how do I share a fixture between several test modules?",
+      "user": "public",
+      "expect": "answer",
+      "source": "uv-projects.md"
+    },
+    {
+      "question": "How do I make a Pydantic model immutable and also reject fields it does not define?",
+      "user": "public",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "How do I create and apply Django ORM migrations after changing a model?",
+      "user": "public",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I set up Celery task queues with a Redis broker?",
+      "user": "public",
+      "expect": "refuse"
     }
   ]
 }
