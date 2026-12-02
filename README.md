@@ -1,14 +1,51 @@
 # python-ai
 
-FastAPI mock chat backend managed with [uv](https://docs.astral.sh/uv/), plus a Flutter client under `client/`.
+A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask and Documents screens.
+
+## What it does
+
+- `POST /chat` and `POST /chat/stream` (server-sent events): plain chat with the model. Blank and oversized messages (over 2000 characters) are rejected with 422.
+- `POST /ask`: answers only from retrieved chunks, returns the chunks it used as `sources`, and refuses (`grounded: false`, no model call) when nothing close enough is found.
+- `GET /documents`: the files stored for a user, with chunk counts.
+- Per-user isolation: every chunk has an owner, and every query filters on it. A user never sees another user's documents.
+- Command line tools to create the table, ingest the corpus, search it, and run a scored eval.
+- Every model call has a timeout and a bounded retry, and logs its latency and token counts.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    app["Flutter client<br/>Chat / Ask / Documents"] -->|HTTP, SSE| api["FastAPI backend<br/>src/python_ai"]
+    api -->|"embed question"| llm["Gemini API<br/>chat + embeddings"]
+    api -->|"cosine search, filtered by owner"| db[("Neon Postgres<br/>pgvector")]
+    api -->|"question + retrieved chunks"| llm
+    cli["CLI: migrate, ingest,<br/>search, eval"] -->|"embed chunks"| llm
+    cli -->|"read / write chunks"| db
+    corpus["corpus/*.md"] --> cli
+```
+
+An `/ask` request goes through these steps:
+
+1. The question is embedded.
+2. The closest chunks of that user are fetched from pgvector.
+3. Chunks farther than `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are dropped. If none are left, the answer is the refusal text and the model is not called.
+4. Otherwise the chunks and the question go to the chat model, which is told to answer only from them.
+5. The reply is validated and returned with the chunks it was built from.
+
+The model sits behind a small provider interface (`src/python_ai/llm.py`, with the Gemini implementation in `src/python_ai/providers/gemini.py`), so tests use a fake and the backend does not depend on one vendor's SDK.
 
 ## Requirements
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
-- Flutter (for the `client/` app)
+- A Gemini API key (the free tier is enough)
+- A Postgres database with the pgvector extension. This project uses a free [Neon](https://neon.com) project.
+- Flutter, only for the `client/` app
+- Docker, only if you want to run the backend in a container (optional)
 
-## Setup
+## Setup from scratch
+
+1. Clone and install:
 
 ```bash
 git clone https://github.com/Ghon4/python-ai.git
@@ -16,70 +53,86 @@ cd python-ai
 uv sync
 ```
 
-## Run the API
+2. Create a Neon project and copy its connection string. Create an API key for the Gemini API.
 
-```bash
-uv run uvicorn python_ai.main:app --reload --host 0.0.0.0 --port 8000
+3. Copy `.env.example` to `.env` and fill in your own values. `.env` is ignored by git; never commit it.
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `LLM_API_KEY` | yes | `your-api-key-here` |
+| `DATABASE_URL` | yes | `postgresql://user:password@host/dbname?sslmode=require` |
+| `LLM_BASE_URL` | no | OpenAI-compatible endpoint. Default: `https://generativelanguage.googleapis.com/v1beta/openai` |
+| `LLM_MODEL` | no | Chat model for `/chat`, `/chat/stream` and `/ask`. `.env.example` sets `gemini-3.5-flash-lite`, which matches the committed eval report. Unset or blank falls back to `gemini-3.1-flash-lite` |
+| `LLM_EMBEDDING_MODEL` | no | Embedding model. Default: `gemini-embedding-001` |
+| `LLM_TIMEOUT_SECONDS` | no | Longest wait for one model attempt. Default: 20 |
+
+A 503, a timeout or any other temporary model failure is retried twice, with the wait doubling between tries.
+
+4. Enable pgvector once per database. Run this in the Neon SQL editor:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
 ```
 
-`POST /chat` accepts `{ "message": "..." }` and returns `{ "reply": "...", "source": "mock" }`. Blank and oversized messages (over 2000 characters) are rejected with 422.
-
-Optional query: `POST /chat?fail=true` returns a simulated `500` so clients can practice error handling and retry.
-
-CORS is enabled so browser clients (including Chrome) can call the API from localhost.
-
-`/chat`, `/chat/stream` and `/ask` all use the chat model named by `LLM_MODEL`. When that variable is unset or blank, the default is `gemini-3.1-flash-lite`. Each attempt waits at most `LLM_TIMEOUT_SECONDS` (default 20). A 503 is retried twice, with the wait doubling between tries, the same as a timeout or any other temporary model failure.
-
-## Document store (Neon + pgvector)
-
-The Markdown files in `corpus/` are split into chunks, embedded with Gemini and stored in a `chunks` table in Postgres with pgvector. Loading and searching the store is a command line; answering questions from it is `POST /ask` (below).
-
-Every chunk has an owner, a plain text name. Ingest and search take `--owner` and default to `public`.
-
-1. Put `DATABASE_URL` (and `LLM_API_KEY`) in `.env`. See `.env.example`.
-2. Once per database, run `CREATE EXTENSION IF NOT EXISTS vector;` in the Neon SQL editor.
-3. Create the table. The vector size is read from one real embedding:
+5. Create the table. The vector size is read from one real embedding:
 
 ```bash
 uv run python -m python_ai.cli migrate
 ```
 
-If the table already exists from before owners were added, the same command adds the `owner` column (existing chunks become `public`'s) and widens the unique key to `(owner, source, chunk_index)`. Running it again does nothing.
+It is safe to run again. On a table from before owners existed, it adds the `owner` column (existing chunks become `public`'s) and widens the unique key to `(owner, source, chunk_index)`. The schema is in `src/python_ai/sql/schema.sql`; the upgrade is `src/python_ai/sql/add_owner.sql`.
 
-4. Load the corpus. Running it again skips unchanged files, replaces changed ones and removes the chunks of deleted ones:
+## Run the backend
+
+```bash
+uv run uvicorn python_ai.main:app --reload --host 0.0.0.0 --port 8000 --env-file .env
+```
+
+The server does not read `.env` by itself, so `--env-file .env` is needed. The interactive docs are at <http://127.0.0.1:8000/docs>.
+
+CORS is open so browser clients (including Flutter on Chrome) can call the API from localhost.
+
+### With Docker (optional)
+
+The `Dockerfile` builds the backend on `python:3.12-slim` and installs the locked dependencies with uv. `docker-compose.yml` runs only that one service. The Dockerfile and docker-compose.yml have not been built or run yet. There is no database container on purpose: the data lives in the hosted Neon project and `DATABASE_URL` in `.env` points at it, so a local Postgres would only be a second copy to keep in sync.
+
+```bash
+docker compose up --build
+```
+
+The compose file passes `.env` to the container as environment variables, so create it first (see "Setup from scratch"). The API is then on <http://127.0.0.1:8000>. Stop it with `docker compose down`.
+
+`.env` is excluded from the image by `.dockerignore`. The CLI tools (migrate, ingest, search, eval) are run from the host with uv, as shown below; the image holds only the API.
+
+## Ingest the documents
+
+The Markdown files in `corpus/` are split into chunks, embedded and stored. Every chunk has an owner, a plain text name; `--owner` defaults to `public`.
 
 ```bash
 uv run python -m python_ai.cli ingest
-uv run python -m python_ai.cli ingest --owner alice   # the same files, kept for another owner
 ```
 
-It prints one line per file as it goes. The free Gemini tier rate-limits embeddings, so ingest sends small batches, pauses a second between requests and waits out 429 replies (for up to ten minutes per request), so one run can take a few minutes. If it is stopped anyway, run it again: files already stored are skipped.
-
-5. Search. Prints the closest chunks as `distance  file#chunk  text`:
+To keep the same files for another user:
 
 ```bash
-uv run python -m python_ai.cli search "how do fixtures work" -k 5 [--owner alice]
+uv run python -m python_ai.cli ingest --owner alice
 ```
 
-The schema is in `src/python_ai/sql/schema.sql`; the upgrade for older tables is `src/python_ai/sql/add_owner.sql`.
+Running it again skips unchanged files, replaces changed ones and removes the chunks of deleted ones. It prints one line per file. The free Gemini tier rate-limits embeddings, so ingest sends small batches, pauses a second between requests and waits out 429 replies (up to ten minutes per request); one run can take a few minutes. If it is stopped anyway, run it again: files already stored are skipped.
+
+To check what is stored, search from the command line. It prints the closest chunks as `distance  file#chunk  text`:
+
+```bash
+uv run python -m python_ai.cli search "how do fixtures work" -k 5 --owner alice
+```
 
 ## Ask a question
 
-`POST /ask` answers from the stored chunks of one user and says where the answer came from. The server does not read `.env` by itself, so start it with `--env-file`:
-
 ```bash
-uv run uvicorn python_ai.main:app --reload --env-file .env
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d '{"question": "How do I share a fixture between test files?", "user": "public"}'
 ```
 
-```bash
-curl -X POST http://127.0.0.1:8000/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question": "How do I share a fixture between test files?", "user": "public"}'
-```
-
-`user` is the owner name the documents were ingested under, so `public` reaches the default corpus. Any other name only sees what was ingested with `--owner` for it, and gets the refusal if nothing was.
-
-The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user` are required and not blank; `k` (1 to 20) is optional. The response is:
+The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user` are required and not blank; `k` (1 to 20) is optional. `user` is the owner name the documents were ingested under, so `public` reaches the default corpus. Any other name only sees what was ingested with `--owner` for it, and gets the refusal if nothing was. The response is:
 
 ```json
 {
@@ -96,9 +149,15 @@ The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user
 }
 ```
 
-Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are used. If there are none, or the user has no chunks, the answer is `I do not have that in the ingested documents.` with `grounded: false`, no sources, and the chat model is not called.
+When nothing is close enough, the answer is `I do not have that in the ingested documents.` with `grounded: false` and no sources.
 
-## Evals
+`GET /documents?user=public` returns the files stored for that user, sorted by name:
+
+```json
+{ "documents": [{ "source": "pytest-fixtures.md", "chunks": 6 }] }
+```
+
+## Run the eval
 
 `evals/golden.json` holds 31 questions asked as the `public` user: 22 that the corpus answers (each names the file that must be cited; four of them need information from more than one chunk or file, and name the main one) and 9 that must be refused (two of them sound technical but are not covered, such as Django migrations and Celery). The eval sends them through the same code `/ask` uses and scores each one without a model judging it:
 
@@ -107,45 +166,70 @@ Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python
 - **groundedness**: at least `GROUNDEDNESS_THRESHOLD` (0.5, in `src/python_ai/evals.py`) of the answer's distinct content words appear in the chunks it cites (answerable questions).
 
 ```bash
-uv run python -m python_ai.cli eval [--golden evals/golden.json] [--report evals/report.md] [--pause 4]
+uv run python -m python_ai.cli eval
 ```
 
-It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes `evals/report.md` (totals, a per-question table, the worst failures in full). A run costs 31 embeddings and at most 22 model calls and takes a few minutes: it pauses `--pause` seconds between questions, embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts. Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change.
+The options are `--golden` (default `evals/golden.json`), `--report` (default `evals/report.md`) and `--pause` (seconds between questions, default 4). It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes the Markdown report. A run costs 31 embeddings and at most 22 model calls and takes a few minutes: embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts.
 
-## List the ingested documents
+Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change. The committed `evals/report.md` was produced with `LLM_MODEL=gemini-3.5-flash-lite`; set the same value to compare like with like.
 
-`GET /documents?user=public` returns the files stored for that user with their chunk counts, sorted by file name. It uses the same owner filter as `/ask`, so a user only sees their own files.
+Current result: 29 of 31 questions pass every check (refusal 29/31, citation 20/22, groundedness 20/22). The two failures are described under "Known limits".
 
-```json
-{ "documents": [{ "source": "pytest-fixtures.md", "chunks": 6 }] }
+## Run the Flutter app
+
+Start the API first (see "Run the backend"), then:
+
+```bash
+cd client
+flutter pub get
+flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8000
 ```
 
-## Run checks
+The Android emulator reaches the host machine at `http://10.0.2.2:8000`, which is the default there; desktop, Chrome and the iOS simulator can use `http://127.0.0.1:8000`. For a physical phone, use the computer's LAN address and start the API with `--host 0.0.0.0`.
+
+The bottom bar switches between:
+
+- **Chat**: streaming replies, with a Retry button on errors. `ChatApi` also retries once on connection and 5xx failures.
+- **Ask**: `POST /ask`, with tappable citations and a separate card when the documents do not cover the question.
+- **Documents**: `GET /documents`.
+
+Ask and Documents use the user name `public`. To use another, add `--dart-define=API_USER=alice`. Run the client tests with `flutter test` inside `client/`.
+
+## Run the tests
 
 ```bash
 uv run pytest
 ```
 
-Tests that need the real database are skipped by default. With `DATABASE_URL` set, run them with:
+Tests that need the real database are skipped by default. With `DATABASE_URL` set, run them with `uv run pytest -m database`; they create and drop their own schema, so the real `chunks` table is not touched.
 
-```bash
-uv run pytest -m database
-```
+`tests/test_readme.py` checks that the commands in this README still parse with the real CLI (`python -m python_ai.cli`), that the `uvicorn` target exists, and that the Dockerfile starts the same app.
 
-They create and drop their own schema, so the real `chunks` table is not touched.
+## Notes
 
-## Flutter client
+### Cost
 
-```bash
-cd client
-flutter pub get
-flutter run
-```
+Zero on the free tier of the Gemini API and of Neon. One `/ask` request is one embedding call plus at most one chat call, and a question with nothing close enough in the store skips the chat call. In the logged runs a chat call used roughly 1,000 to 1,600 prompt tokens (the question plus five chunks) and a few dozen completion tokens, so a paid plan would still cost very little per request, but no paid tier was used or measured.
 
-Android emulator reaches the host machine at `http://10.0.2.2:8000`. Desktop, Chrome, and the iOS simulator can use `http://127.0.0.1:8000`. The app can send `?fail=true` and shows a Retry button on errors; `ChatApi` also retries once on connection and 5xx failures.
+### Latency
 
-The bottom bar switches between Chat (streaming), Ask (`POST /ask`, with tappable citations and a separate card when the documents do not cover the question) and Documents (`GET /documents`). Ask and Documents use the user name `public`; to use another, run with `--dart-define=API_USER=alice`. Start the API with `--env-file .env` first (see "Ask a question"), then for example:
+From the server logs of a 25-question eval run (one `/ask` is one embed call and one chat call, both logged with `latency_ms`):
 
-```bash
-flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8000
-```
+| Step | Median | 90th percentile | Max |
+| --- | --- | --- | --- |
+| Embedding call (`embed ok`) | about 0.5 s | about 0.7 s | 0.8 s |
+| Chat call (`llm call ok`) | about 0.9 s | about 1.3 s | 1.4 s |
+
+End to end, the 31-question run in `evals/report.md` averaged 2.0 s per question (max 2.5 s), which includes the database query. Those runs were against a warm database.
+
+### Known limits
+
+- **Free-tier rate limits.** The Gemini free tier limits requests per minute and per day. Ingest and the eval pause between requests and wait out 429 replies, so they are slow rather than broken, but a busy `/ask` endpoint can still get a 429 from the provider after its retries and return an error to the client.
+- **Neon cold start.** A free Neon compute scales to zero after a few minutes without traffic. The first request after that has to wake it up and can take noticeably longer than the figures above, or fail to connect once; a second try normally works. Run a `search` or open the Documents screen before a demo.
+- **Two eval questions fail (29 of 31).** Questions 26 and 29 in `evals/report.md` are two-part questions (for example "make a Pydantic model immutable and also reject undefined fields") and both come back as a refusal although the corpus has the answer. Question 29 is a ranking problem: the chunks that answer it do not rank high enough among the retrieved ones, so the model is not given what it needs. A cap on how many chunks one file may contribute to the results was tried and made no difference: the score was 29 of 31 before and after, so it is not in the code. The question is left as a known failure rather than tuned for.
+- **One small corpus.** Eight Markdown files, and the eval measures that set only. The numbers say how the pipeline behaves on it, not how it would on other documents.
+- **Users are plain names.** The `user` field is an owner label sent by the client; there is no login. It isolates data between names, but it is not authentication.
+
+## Demo
+
+`docs/demo.md` has the checklist for a 60-second screen recording of the app.

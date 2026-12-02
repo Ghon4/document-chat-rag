@@ -1,0 +1,29 @@
+# Secrets stay out of the build context and the image.
+.env
+.env.*
+!.env.example
+
+# Version control and editors
+.git
+.gitignore
+.idea
+.vscode
+.private
+
+# Python caches and the local virtual environment (the image builds its own)
+.venv
+__pycache__
+*.py[oc]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Not needed to run the API
+client
+tests
+docs
+evals
+corpus
+Dockerfile
+docker-compose.yml
+.dockerignore

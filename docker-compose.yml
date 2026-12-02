@@ -1,0 +1,10 @@
+# Runs only the API. The database is a hosted Neon project, so there is no db service here:
+# DATABASE_URL in .env points at it.
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    restart: unless-stopped
