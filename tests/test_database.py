@@ -273,6 +273,49 @@ def test_the_same_file_name_can_belong_to_two_owners(conn: psycopg.Connection, t
     assert "banana" in search(store, embed, "banana", k=1, owner="bob")[0].content
 
 
+def test_list_documents_counts_the_chunks_of_each_file_sorted_by_name(
+    conn: psycopg.Connection,
+    tmp_path: Path,
+) -> None:
+    migrate(conn, embed)
+    write(tmp_path, "b.md", "\n\n".join(para(fruit) for fruit in FRUITS))
+    write(tmp_path, "a.md", para("apple"))
+    run_ingest(conn, tmp_path, owner="alice")
+    chunk_counts = {source: count for source, count in rows_by_source(conn)}
+
+    documents = PgStore(conn).list_documents("alice")
+
+    assert [doc.source for doc in documents] == ["a.md", "b.md"]
+    assert {doc.source: doc.chunks for doc in documents} == chunk_counts
+    assert chunk_counts["b.md"] > 1
+
+
+def test_list_documents_only_shows_the_requesting_owners_files(
+    conn: psycopg.Connection,
+    tmp_path: Path,
+) -> None:
+    migrate(conn, embed)
+    alice_folder = tmp_path / "alice"
+    bob_folder = tmp_path / "bob"
+    alice_folder.mkdir()
+    bob_folder.mkdir()
+    write(alice_folder, "alice-notes.md", para("apple"))
+    write(bob_folder, "bob-notes.md", para("cherry"))
+    write(bob_folder, "shared-name.md", para("banana"))
+    write(alice_folder, "shared-name.md", para("banana"))
+    run_ingest(conn, alice_folder, owner="alice")
+    run_ingest(conn, bob_folder, owner="bob")
+    store = PgStore(conn)
+
+    assert [doc.source for doc in store.list_documents("alice")] == ["alice-notes.md", "shared-name.md"]
+    assert [doc.source for doc in store.list_documents("bob")] == ["bob-notes.md", "shared-name.md"]
+    assert store.list_documents("nobody") == []
+
+
+def rows_by_source(conn: psycopg.Connection) -> list[tuple[str, int]]:
+    return conn.execute("SELECT source, count(*) FROM chunks GROUP BY source").fetchall()
+
+
 def test_removing_a_file_for_one_owner_leaves_the_other_owners_copy(
     conn: psycopg.Connection,
     tmp_path: Path,

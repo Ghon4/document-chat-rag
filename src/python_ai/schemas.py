@@ -49,9 +49,30 @@ class Citation(BaseModel):
     source: str
     chunk_index: int
     distance: float
+    content: str
 
 
 class AskResponse(BaseModel):
     answer: str
     sources: list[Citation]
     grounded: bool
+
+
+class DocumentsQuery(BaseModel):
+    user: str = Field(..., max_length=MAX_USER_CHARS)
+
+    @field_validator("user")
+    @classmethod
+    def must_not_be_blank(cls, value: str) -> str:
+        return _not_blank(value)
+
+
+class DocumentInfo(BaseModel):
+    """One ingested file and how many chunks it was split into."""
+
+    source: str
+    chunks: int
+
+
+class DocumentsResponse(BaseModel):
+    documents: list[DocumentInfo]

@@ -72,7 +72,12 @@ def answer_question(
     return AskResponse(
         answer=answer,
         sources=[
-            Citation(source=hit.source, chunk_index=hit.chunk_index, distance=hit.distance)
+            Citation(
+                source=hit.source,
+                chunk_index=hit.chunk_index,
+                distance=hit.distance,
+                content=hit.content,
+            )
             for hit in close
         ],
         grounded=True,

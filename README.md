@@ -84,12 +84,27 @@ The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user
 ```json
 {
   "answer": "...",
-  "sources": [{ "source": "pytest-fixtures.md", "chunk_index": 3, "distance": 0.31 }],
+  "sources": [
+    {
+      "source": "pytest-fixtures.md",
+      "chunk_index": 3,
+      "distance": 0.31,
+      "content": "A fixture is a function that provides test data."
+    }
+  ],
   "grounded": true
 }
 ```
 
 Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are used. If there are none, or the user has no chunks, the answer is `I do not have that in the ingested documents.` with `grounded: false`, no sources, and the chat model is not called.
+
+## List the ingested documents
+
+`GET /documents?user=public` returns the files stored for that user with their chunk counts, sorted by file name. It uses the same owner filter as `/ask`, so a user only sees their own files.
+
+```json
+{ "documents": [{ "source": "pytest-fixtures.md", "chunks": 6 }] }
+```
 
 ## Run checks
 
@@ -114,3 +129,9 @@ flutter run
 ```
 
 Android emulator reaches the host machine at `http://10.0.2.2:8000`. Desktop, Chrome, and the iOS simulator can use `http://127.0.0.1:8000`. The app can send `?fail=true` and shows a Retry button on errors; `ChatApi` also retries once on connection and 5xx failures.
+
+The bottom bar switches between Chat (streaming), Ask (`POST /ask`, with tappable citations and a separate card when the documents do not cover the question) and Documents (`GET /documents`). Ask and Documents use the user name `public`; to use another, run with `--dart-define=API_USER=alice`. Start the API with `--env-file .env` first (see "Ask a question"), then for example:
+
+```bash
+flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8000
+```

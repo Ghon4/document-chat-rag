@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'ask_models.dart';
 import 'config.dart';
 
 class ChatResult {
@@ -215,6 +216,48 @@ class ChatApi {
         _describeDioError(error),
         retryable: _isRetryable(error),
       );
+    }
+  }
+
+  /// Sends [request] to POST /ask and returns the full answer.
+  ///
+  /// This is a plain request, not a stream. A refusal is a normal answer
+  /// (`grounded` false), not an error. Failures throw [ChatApiException]; the
+  /// screen offers the retry, so there is no automatic one here.
+  Future<AskResponse> ask(AskRequest request) async {
+    try {
+      final response = await _dio.post<Object?>(
+        '/ask',
+        data: request.toJson(),
+        // Retrieval and the model both run before the first byte comes back.
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
+      );
+      return AskResponse.fromJson(response.data);
+    } on DioException catch (error) {
+      throw ChatApiException(
+        _describeDioError(error),
+        retryable: _isRetryable(error),
+      );
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
+    }
+  }
+
+  /// Gets the files [user] has ingested, with their chunk counts.
+  Future<List<DocumentInfo>> listDocuments(String user) async {
+    try {
+      final response = await _dio.get<Object?>(
+        '/documents',
+        queryParameters: {'user': user},
+      );
+      return documentsFromJson(response.data);
+    } on DioException catch (error) {
+      throw ChatApiException(
+        _describeDioError(error),
+        retryable: _isRetryable(error),
+      );
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
     }
   }
 

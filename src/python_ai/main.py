@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from python_ai.ask import answer_question
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
+from python_ai.documents import DocumentLister, list_from_database
 from python_ai.llm import (
     LLMError,
     LLMProvider,
@@ -19,7 +20,14 @@ from python_ai.llm import (
 )
 from python_ai.providers.gemini import GeminiProvider
 from python_ai.retrieval import Retriever, retrieve_from_database
-from python_ai.schemas import AskRequest, AskResponse, ChatRequest, ChatResponse
+from python_ai.schemas import (
+    AskRequest,
+    AskResponse,
+    ChatRequest,
+    ChatResponse,
+    DocumentsQuery,
+    DocumentsResponse,
+)
 from python_ai.settings import load_settings
 
 logging.basicConfig(level=logging.INFO)
@@ -133,6 +141,28 @@ def ask(
         raise HTTPException(status_code=504, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+def get_document_lister() -> DocumentLister:
+    return list_from_database
+
+
+@app.get("/documents", response_model=DocumentsResponse)
+def documents(
+    query: Annotated[DocumentsQuery, Query()],
+    lister: Annotated[DocumentLister, Depends(get_document_lister)],
+) -> DocumentsResponse:
+    try:
+        return DocumentsResponse(documents=lister(query.user))
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("documents failed while querying the document store")
+        raise HTTPException(
+            status_code=503,
+            detail="The document store could not be queried.",
+        ) from None
 
 
 def main() -> None:

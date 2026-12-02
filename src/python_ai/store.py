@@ -3,6 +3,7 @@ from collections.abc import Sequence
 
 import psycopg
 
+from python_ai.schemas import DocumentInfo
 from python_ai.search import Hit
 
 
@@ -66,6 +67,15 @@ class PgStore:
             (owner, source),
         )
         self._conn.commit()
+
+    def list_documents(self, owner: str) -> list[DocumentInfo]:
+        """The owner's files with their chunk counts, sorted by file name."""
+        rows = self._conn.execute(
+            "SELECT source, count(*) FROM chunks WHERE owner = %s GROUP BY source ORDER BY source",
+            (owner,),
+        ).fetchall()
+        self._conn.commit()
+        return [DocumentInfo(source=source, chunks=chunks) for source, chunks in rows]
 
     def search(self, vector: Sequence[float], k: int, owner: str) -> list[Hit]:
         rows = self._conn.execute(

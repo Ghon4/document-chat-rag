@@ -154,8 +154,8 @@ def test_a_grounded_answer_cites_the_chunks_it_was_built_from() -> None:
     assert response == AskResponse(
         answer="A fixture provides test data.",
         sources=[
-            Citation(source="pytest-fixtures.md", chunk_index=3, distance=0.31),
-            Citation(source="pytest-fixtures.md", chunk_index=4, distance=0.42),
+            Citation(source="pytest-fixtures.md", chunk_index=3, distance=0.31, content=CLOSE.content),
+            Citation(source="pytest-fixtures.md", chunk_index=4, distance=0.42, content=NEXT.content),
         ],
         grounded=True,
     )
@@ -178,7 +178,14 @@ def test_the_response_json_has_a_stable_shape(client_for: ClientFor) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "answer": "A fixture provides test data.",
-        "sources": [{"source": "pytest-fixtures.md", "chunk_index": 3, "distance": 0.31}],
+        "sources": [
+            {
+                "source": "pytest-fixtures.md",
+                "chunk_index": 3,
+                "distance": 0.31,
+                "content": "A fixture is a function that provides test data.",
+            },
+        ],
         "grounded": True,
     }
 

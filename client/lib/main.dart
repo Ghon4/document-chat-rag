@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'chat_screen.dart';
+import 'home_shell.dart';
 
 void main() {
   runApp(const PythonAiClientApp());
@@ -17,7 +17,7 @@ class PythonAiClientApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
-      home: const ChatScreen(),
+      home: const HomeShell(),
     );
   }
 }
