@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:python_ai_client/data/chat_api.dart';
+import 'package:python_ai_client/features/chat/domain/chat_models.dart';
 
 void main() {
   group('ChatApi.streamMessage', () {

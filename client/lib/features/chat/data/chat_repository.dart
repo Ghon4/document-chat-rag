@@ -1,12 +1,7 @@
 import '../../../data/chat_api.dart';
+import '../domain/chat_models.dart';
 
-export '../../../data/chat_api.dart'
-    show
-        ChatApiException,
-        ChatStreamDelta,
-        ChatStreamDone,
-        ChatStreamError,
-        ChatStreamEvent;
+export '../../../data/chat_api.dart' show ChatApiException;
 
 /// Thin wrapper over [ChatApi] for the Chat feature.
 class ChatRepository {

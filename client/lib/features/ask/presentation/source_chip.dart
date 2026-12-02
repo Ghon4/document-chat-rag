@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'ask_models.dart';
+import '../../../core/theme.dart';
+import '../domain/ask_models.dart';
 import 'chunk_sheet.dart';
-import 'core/theme.dart';
 
 /// One chip per citation, wrapping onto more lines when the row is full.
 /// Tapping a chip opens the chunk sheet for that citation.

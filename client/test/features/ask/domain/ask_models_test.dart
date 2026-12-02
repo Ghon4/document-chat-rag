@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/ask_models.dart';
+import 'package:python_ai_client/features/ask/domain/ask_models.dart';
 
 void main() {
   group('AskRequest', () {

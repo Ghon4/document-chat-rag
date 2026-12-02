@@ -2,16 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/ask_models.dart';
-import 'package:python_ai_client/ask_screen.dart';
-import 'package:python_ai_client/chat_screen.dart';
 import 'package:python_ai_client/core/theme.dart';
 import 'package:python_ai_client/data/chat_api.dart';
-import 'package:python_ai_client/document_card.dart';
-import 'package:python_ai_client/documents_screen.dart';
 import 'package:python_ai_client/features/ask/data/ask_repository.dart';
+import 'package:python_ai_client/features/ask/domain/ask_models.dart';
+import 'package:python_ai_client/features/ask/presentation/ask_screen.dart';
 import 'package:python_ai_client/features/chat/data/chat_repository.dart';
+import 'package:python_ai_client/features/chat/domain/chat_models.dart';
+import 'package:python_ai_client/features/chat/presentation/chat_screen.dart';
 import 'package:python_ai_client/features/documents/data/documents_repository.dart';
+import 'package:python_ai_client/features/documents/presentation/document_card.dart';
+import 'package:python_ai_client/features/documents/presentation/documents_screen.dart';
 
 import 'support/fake_api.dart';
 

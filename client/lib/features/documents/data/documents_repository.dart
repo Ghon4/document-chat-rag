@@ -1,5 +1,5 @@
-import '../../../ask_models.dart';
 import '../../../data/chat_api.dart';
+import '../../ask/domain/ask_models.dart';
 
 export '../../../data/chat_api.dart' show ChatApiException;
 

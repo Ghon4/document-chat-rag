@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/source_chip.dart';
 import 'package:python_ai_client/core/theme.dart';
+import 'package:python_ai_client/features/ask/presentation/source_chip.dart';
 
-import 'support/fake_api.dart';
+import '../../../support/fake_api.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester, SourceChips chips) {

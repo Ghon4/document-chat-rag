@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/ask_models.dart';
+import 'package:python_ai_client/features/ask/domain/ask_models.dart';
 import 'package:python_ai_client/home_shell.dart';
 
 import 'support/fake_api.dart';

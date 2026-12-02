@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'ask_models.dart';
-import 'core/theme.dart';
+import '../../../core/theme.dart';
+import '../../ask/domain/ask_models.dart';
 
 const double _iconTileSize = 40;
 const double _iconTileRadius = 12;

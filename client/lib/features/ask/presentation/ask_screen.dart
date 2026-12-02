@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/config.dart';
+import '../../../core/page_body.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets/chat_bubble.dart';
+import '../../../core/widgets/state_views.dart';
+import '../data/ask_repository.dart';
+import '../domain/ask_models.dart';
 import 'answer_card.dart';
-import 'ask_models.dart';
-import 'core/config.dart';
-import 'core/page_body.dart';
-import 'core/theme.dart';
-import 'core/widgets/chat_bubble.dart';
-import 'core/widgets/state_views.dart';
-import 'features/ask/data/ask_repository.dart';
 
 enum _AskState { idle, loading, answer, refusal, error }
 

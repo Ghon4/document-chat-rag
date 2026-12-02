@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'ask_models.dart';
-import 'core/config.dart';
-import 'core/page_body.dart';
-import 'core/theme.dart';
-import 'core/widgets/state_views.dart';
+import '../../../core/config.dart';
+import '../../../core/page_body.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets/state_views.dart';
+import '../../ask/domain/ask_models.dart';
+import '../data/documents_repository.dart';
 import 'document_card.dart';
-import 'features/documents/data/documents_repository.dart';
 
 enum _DocumentsState { loading, loaded, error }
 

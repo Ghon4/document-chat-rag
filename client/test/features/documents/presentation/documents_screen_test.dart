@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/ask_models.dart';
-import 'package:python_ai_client/documents_screen.dart';
+import 'package:python_ai_client/features/ask/domain/ask_models.dart';
 import 'package:python_ai_client/features/documents/data/documents_repository.dart';
+import 'package:python_ai_client/features/documents/presentation/documents_screen.dart';
 
-import 'support/fake_api.dart';
+import '../../../support/fake_api.dart';
 
 void main() {
   late Completer<List<DocumentInfo>> pending;

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'core/config.dart';
-import 'core/page_body.dart';
-import 'core/theme.dart';
-import 'core/widgets/chat_bubble.dart';
-import 'core/widgets/state_views.dart';
-import 'features/chat/data/chat_repository.dart';
+import '../../../core/config.dart';
+import '../../../core/page_body.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets/chat_bubble.dart';
+import '../../../core/widgets/state_views.dart';
+import '../data/chat_repository.dart';
+import '../domain/chat_models.dart';
 
 enum _ChatUiState { idle, loading, streaming, success, error }
 

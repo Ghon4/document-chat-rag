@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/chat_screen.dart';
 import 'package:python_ai_client/core/theme.dart';
 import 'package:python_ai_client/core/widgets/chat_bubble.dart';
 import 'package:python_ai_client/data/chat_api.dart';
 import 'package:python_ai_client/features/chat/data/chat_repository.dart';
+import 'package:python_ai_client/features/chat/domain/chat_models.dart';
+import 'package:python_ai_client/features/chat/presentation/chat_screen.dart';
 
 const _userBubble = Key('user-bubble');
 const _replyBubble = Key('reply-bubble');

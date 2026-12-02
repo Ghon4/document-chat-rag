@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'ask_screen.dart';
-import 'chat_screen.dart';
 import 'data/chat_api.dart';
-import 'documents_screen.dart';
 import 'features/ask/data/ask_repository.dart';
+import 'features/ask/presentation/ask_screen.dart';
 import 'features/chat/data/chat_repository.dart';
+import 'features/chat/presentation/chat_screen.dart';
 import 'features/documents/data/documents_repository.dart';
+import 'features/documents/presentation/documents_screen.dart';
 
 /// The three screens behind a bottom navigation bar.
 ///

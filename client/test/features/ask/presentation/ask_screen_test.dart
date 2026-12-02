@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:python_ai_client/ask_models.dart';
-import 'package:python_ai_client/ask_screen.dart';
 import 'package:python_ai_client/core/theme.dart';
 import 'package:python_ai_client/features/ask/data/ask_repository.dart';
+import 'package:python_ai_client/features/ask/domain/ask_models.dart';
+import 'package:python_ai_client/features/ask/presentation/ask_screen.dart';
 
-import 'support/fake_api.dart';
+import '../../../support/fake_api.dart';
 
 void main() {
   late Completer<AskResponse> pending;
