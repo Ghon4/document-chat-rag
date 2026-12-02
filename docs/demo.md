@@ -1,4 +1,4 @@
-# Demo: 60-second screen recording
+# Demo: screen recording
 
 One take, no editing. The flow is: ask a question, show the citations, ask something off-corpus, show the refusal, show the Documents screen. The Chat tab is not part of this recording.
 
@@ -11,8 +11,9 @@ One take, no editing. The flow is: ask a question, show the citations, ask somet
 - [ ] App window sized so the answer and the citations fit without scrolling; browser zoom around 110%.
 - [ ] Close other windows, silence notifications, hide bookmarks and any tab that shows keys or the connection string.
 - [ ] Open the Ask tab and clear any earlier answer.
-- [ ] Have both questions copied, ready to paste:
-  - In corpus: `How do I share a fixture between test files?`
+- [ ] Have these questions copied, ready to paste. Each in-corpus question answered 3 of 3 and cited the expected file:
+  - In corpus: `Where can I see the interactive API documentation of a FastAPI app?` (`fastapi-first-steps.md`)
+  - In corpus: `How do I add a dependency to a project with uv?` (`uv-projects.md`)
   - Off corpus: `What is the capital of Australia?`
 - [ ] Do one full dry run first, then restart the app so the screen is clean.
 
@@ -21,13 +22,15 @@ One take, no editing. The flow is: ask a question, show the citations, ask somet
 | Time | Do | Say |
 | --- | --- | --- |
 | 0:00 | Start on the Ask tab. | "This is a chat app that answers only from my documents." |
-| 0:05 | Paste the in-corpus question and send. Wait for the loading state to turn into an answer. | "I ask something the documents cover." |
+| 0:05 | Paste the FastAPI docs question and send. Wait for the loading state to turn into an answer. | "I ask something the documents cover." |
 | 0:15 | Point at the answer. | "It answers in plain language." |
-| 0:20 | Tap a citation so the source chunk opens. Read the file name. | "Every answer carries citations. This one is the exact chunk it was built from, with the file name." |
-| 0:30 | Go back, paste the off-corpus question and send. | "Now something the documents do not cover." |
-| 0:38 | Show the refusal card. | "It refuses instead of guessing: it says the documents do not cover it and shows no sources." |
-| 0:45 | Open the Documents tab. | "These are the files stored for this user, with their chunk counts. Each user only sees their own." |
-| 0:55 | Stop on the list. | "Backend is FastAPI with pgvector on Neon; the repo has the README and an eval report." |
+| 0:20 | Tap a citation so the source chunk opens. Read the file name, `fastapi-first-steps.md`. | "Every answer carries citations. This one is the exact chunk it was built from, with the file name." |
+| 0:30 | Go back, paste the uv dependency question and send. Wait for the answer. | "Another question, from a different file." |
+| 0:42 | Point at that answer and its citation, `uv-projects.md`. | "Same thing again: an answer, and the file it came from." |
+| 0:50 | Paste the off-corpus question and send. | "Now something the documents do not cover." |
+| 0:58 | Show the refusal card. | "It refuses instead of guessing: it says the documents do not cover it and shows no sources." |
+| 1:05 | Open the Documents tab. | "These are the files stored for this user, with their chunk counts. Each user only sees their own." |
+| 1:15 | Stop on the list. | "Backend is FastAPI with pgvector on Neon; the repo has the README and an eval report." |
 
 ## If something goes wrong
 
@@ -37,4 +40,4 @@ One take, no editing. The flow is: ask a question, show the citations, ask somet
 
 ## After
 
-- [ ] Watch it once. The take should be 60 seconds or a little less, with all five parts shown: question, citations, off-corpus question, refusal, documents.
+- [ ] Watch it once. The take should be about 43 seconds, with both in-corpus answers, a citation, the off-corpus question, the refusal, and the documents list.

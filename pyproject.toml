@@ -1,7 +1,7 @@
 [project]
 name = "python-ai"
 version = "0.1.0"
-description = "Mock chat API (FastAPI) with a Flutter dio client for local learning"
+description = "Document-grounded chat with a FastAPI and pgvector RAG backend and a Flutter client"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

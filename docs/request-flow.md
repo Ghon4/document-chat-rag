@@ -1,11 +1,32 @@
-# POST /chat request flow
+# Request flow
 
-1. ChatScreen calls ChatApi.sendMessage (client/lib/chat_screen.dart).
-2. ChatApi._sendOnce posts {"message": "..."} to /chat with Dio. The base URL comes from client/lib/config.dart (10.0.2.2:8000 on the Android emulator).
-3. CORSMiddleware in src/python_ai/main.py runs first. It answers browser preflight requests. A native app does not need it, a web build does.
-4. FastAPI routes POST /chat to chat() in main.py.
-5. The body is parsed into ChatRequest (src/python_ai/schemas.py). Max 2000 characters, blank messages are rejected, surrounding whitespace is stripped. A bad body returns 422 before chat() runs.
-6. If ?fail=true, chat() raises a 500.
-7. Otherwise chat() calls build_mock_reply (src/python_ai/chat.py) and returns ChatResponse.
-8. FastAPI serializes it to {"reply": "...", "source": "mock"}, and Dio turns it into a ChatResult.
-9. ChatApi retries once on connection errors, timeouts and 5xx. It does not retry a 422.
+Every screen calls the API through `ChatApi` (`client/lib/chat_api.dart`). The base URL comes from `client/lib/config.dart` (`10.0.2.2:8000` on the Android emulator, `127.0.0.1:8000` elsewhere). `CORSMiddleware` in `src/python_ai/main.py` answers browser preflight requests. A native app does not need it; a web build does.
+
+## Chat
+
+The Chat screen streams. `POST /chat` is the same call without streaming.
+
+1. `ChatScreen` calls `ChatApi.streamMessage` (`client/lib/chat_screen.dart`).
+2. That posts `{"message": "..."}` to `POST /chat/stream` and reads the server-sent events. `?fail=true` asks the server to fail on purpose.
+3. FastAPI routes it to `chat_stream()` in `main.py`.
+4. The body is parsed into `ChatRequest` (`src/python_ai/schemas.py`). Over 2000 characters is rejected, a blank message is rejected, and surrounding whitespace is stripped. A bad body returns 422 before the handler runs.
+5. With `?fail=true`, the handler raises a 500. Otherwise `GeminiProvider.stream` sends the message, and `stream_events` turns each piece into a `delta` event, then a `done` event (or an `error` event).
+6. The stream does not retry: a half-shown reply cannot be restarted. The screen's Retry button sends the message again.
+7. `POST /chat` goes to `chat()` instead. It calls `provider.complete`, validates the reply, and returns `{"reply", "source"}`. `ChatApi.sendMessage` retries that call once on a connection error or a 5xx, and never on a 422. The app does not use this path.
+
+## Ask
+
+1. `AskScreen` calls `ChatApi.ask` (`client/lib/ask_screen.dart`) with the question and the user name.
+2. That posts `{"question", "user", "k"}` to `POST /ask`. `k` is optional.
+3. FastAPI routes it to `ask()` in `main.py`. `AskRequest` rejects a blank question or user, and a `k` outside 1 to 20. A bad body returns 422.
+4. `answer_question` (`src/python_ai/ask.py`) embeds the question and fetches that user's closest chunks. Chunks farther than `MAX_DISTANCE` (0.6) are dropped.
+5. If none are left, it returns `I do not have that in the ingested documents.` with `grounded: false` and an empty `sources` list, and the chat model is not called.
+6. Otherwise the close chunks and the question go to the model. The reply is validated and returned with those chunks as `sources` and `grounded: true`. If the model itself answers with the refusal sentence, the response is the refusal instead.
+7. A refusal is a normal response, not an error. The screen shows it on its own card. There is no automatic retry; the screen offers one.
+
+## Documents
+
+1. `DocumentsScreen` calls `ChatApi.listDocuments` (`client/lib/documents_screen.dart`).
+2. That sends `GET /documents?user=...`.
+3. `documents()` in `main.py` calls `list_from_database` (`src/python_ai/documents.py`), which reads `PgStore.list_documents` with that user as the owner filter. Another user's files cannot appear.
+4. The response is `{"documents": [{"source", "chunks"}, ...]}`, sorted by file name.
