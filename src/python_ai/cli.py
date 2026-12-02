@@ -1,8 +1,8 @@
 """Command line for the document store.
 
     python -m python_ai.cli migrate
-    python -m python_ai.cli ingest [--corpus corpus]
-    python -m python_ai.cli search "how do fixtures work" [-k 5]
+    python -m python_ai.cli ingest [--corpus corpus] [--owner public]
+    python -m python_ai.cli search "how do fixtures work" [-k 5] [--owner public]
 
 Settings come from the environment and from a .env file in the current folder.
 """
@@ -16,8 +16,10 @@ from pathlib import Path
 import psycopg.errors
 
 from python_ai.db import (
+    DEFAULT_OWNER,
     DatabaseUnavailable,
     MissingDatabaseUrl,
+    add_owner_column,
     connect,
     load_db_settings,
     migrate,
@@ -42,18 +44,40 @@ def _positive_int(raw: str) -> int:
     return value
 
 
+def _owner(raw: str) -> str:
+    owner = raw.strip()
+    if not owner:
+        raise argparse.ArgumentTypeError("must not be blank")
+    return owner
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m python_ai.cli")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    commands.add_parser("migrate", help="create the chunks table if it does not exist")
+    commands.add_parser(
+        "migrate",
+        help="create the chunks table if it does not exist, or add the owner column to an older one",
+    )
 
     ingest_parser = commands.add_parser("ingest", help="chunk, embed and store the corpus")
     ingest_parser.add_argument("--corpus", default=DEFAULT_CORPUS, help="folder of .md files")
+    ingest_parser.add_argument(
+        "--owner",
+        type=_owner,
+        default=DEFAULT_OWNER,
+        help=f"who the chunks belong to (default: {DEFAULT_OWNER})",
+    )
 
     search_parser = commands.add_parser("search", help="find the chunks closest to a query")
     search_parser.add_argument("query")
     search_parser.add_argument("-k", type=_positive_int, default=DEFAULT_K, help="how many chunks")
+    search_parser.add_argument(
+        "--owner",
+        type=_owner,
+        default=DEFAULT_OWNER,
+        help=f"whose chunks to search (default: {DEFAULT_OWNER})",
+    )
     return parser
 
 
@@ -62,11 +86,14 @@ def _migrate(env: Mapping[str, str]) -> int:
     provider = GeminiProvider(load_settings(env))
     with connect(db_settings) as conn:
         created = migrate(conn, provider.embed)
+        upgraded = add_owner_column(conn)
     print("created the chunks table" if created else "the chunks table already exists")
+    if upgraded:
+        print(f"added the owner column; existing chunks now belong to '{DEFAULT_OWNER}'")
     return 0
 
 
-def _ingest(env: Mapping[str, str], corpus: str) -> int:
+def _ingest(env: Mapping[str, str], corpus: str, owner: str) -> int:
     db_settings = load_db_settings(env)
     files = read_corpus(Path(corpus))
     provider = GeminiProvider(load_settings(env))
@@ -76,6 +103,7 @@ def _ingest(env: Mapping[str, str], corpus: str) -> int:
             files,
             PgStore(conn),
             embed,
+            owner=owner,
             progress=lambda line: print(line, flush=True),
         )
     for line in summary.lines():
@@ -83,11 +111,11 @@ def _ingest(env: Mapping[str, str], corpus: str) -> int:
     return 0
 
 
-def _search(env: Mapping[str, str], query: str, k: int) -> int:
+def _search(env: Mapping[str, str], query: str, k: int, owner: str) -> int:
     db_settings = load_db_settings(env)
     provider = GeminiProvider(load_settings(env))
     with connect(db_settings) as conn:
-        hits = search(PgStore(conn), provider.embed, query, k)
+        hits = search(PgStore(conn), provider.embed, query, k, owner=owner)
     if not hits:
         print("no chunks stored yet; run ingest first")
     for hit in hits:
@@ -114,8 +142,8 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         if args.command == "migrate":
             return _migrate(env)
         if args.command == "ingest":
-            return _ingest(env, args.corpus)
-        return _search(env, args.query, args.k)
+            return _ingest(env, args.corpus, args.owner)
+        return _search(env, args.query, args.k, args.owner)
     except ProviderNotConfigured:
         return _fail("LLM_API_KEY is not set. Add it to .env.")
     except (MissingDatabaseUrl, DatabaseUnavailable, LLMError, FileNotFoundError) as exc:

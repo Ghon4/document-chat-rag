@@ -5,10 +5,13 @@ import pytest
 
 from python_ai.db import (
     CONNECT_TIMEOUT_SECONDS,
+    DEFAULT_OWNER,
     DatabaseUnavailable,
     MissingDatabaseUrl,
+    add_owner_column,
     connect,
     load_db_settings,
+    load_owner_upgrade,
     load_schema_template,
     probe_dimension,
     render_schema,
@@ -121,7 +124,66 @@ def test_schema_template_describes_the_chunks_table() -> None:
     ):
         assert column in sql
     assert "CREATE TABLE IF NOT EXISTS chunks" in sql
-    assert "UNIQUE (source, chunk_index)" in sql
+    assert "owner text NOT NULL" in sql
+    assert "UNIQUE (owner, source, chunk_index)" in sql
+
+
+def test_the_owner_default_in_sql_matches_the_one_in_code() -> None:
+    expected = f"DEFAULT '{DEFAULT_OWNER}'"
+
+    assert expected in load_schema_template()
+    assert expected in load_owner_upgrade()
+
+
+def test_the_upgrade_adds_the_column_and_widens_the_unique_key() -> None:
+    sql = load_owner_upgrade()
+
+    assert "ADD COLUMN owner text NOT NULL" in sql
+    assert "DROP CONSTRAINT" in sql
+    assert "UNIQUE (owner, source, chunk_index)" in sql
+
+
+class FakeResult:
+    def __init__(self, row: tuple[bool] | None) -> None:
+        self._row = row
+
+    def fetchone(self) -> tuple[bool] | None:
+        return self._row
+
+
+class FakeConn:
+    """Answers the "is there an owner column" check, then records what else runs."""
+
+    def __init__(self, has_owner: bool) -> None:
+        self.has_owner = has_owner
+        self.executed: list[str] = []
+        self.commits = 0
+
+    def execute(self, sql: str) -> FakeResult:
+        self.executed.append(sql)
+        return FakeResult((self.has_owner,) if len(self.executed) == 1 else None)
+
+    def commit(self) -> None:
+        self.commits += 1
+
+
+def test_the_upgrade_runs_once_when_the_column_is_missing() -> None:
+    conn = FakeConn(has_owner=False)
+
+    assert add_owner_column(conn) is True  # type: ignore[arg-type]
+
+    assert conn.executed[1] == load_owner_upgrade()
+    assert len(conn.executed) == 2
+    assert conn.commits == 1
+
+
+def test_the_upgrade_is_skipped_when_the_column_exists() -> None:
+    conn = FakeConn(has_owner=True)
+
+    assert add_owner_column(conn) is False  # type: ignore[arg-type]
+
+    assert len(conn.executed) == 1
+    assert conn.commits == 0
 
 
 def test_render_schema_fills_in_the_dimension() -> None:

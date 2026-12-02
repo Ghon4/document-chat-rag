@@ -32,6 +32,11 @@ def test_values_come_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.timeout_seconds == 7.5
 
 
+def test_blank_model_falls_back_to_the_default() -> None:
+    assert load_settings({}).model == "gemini-3.1-flash-lite"
+    assert load_settings({"LLM_MODEL": "  "}).model == "gemini-3.1-flash-lite"
+
+
 def test_blank_embedding_model_falls_back_to_default() -> None:
     settings = load_settings({"LLM_EMBEDDING_MODEL": "  "})
 

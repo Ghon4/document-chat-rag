@@ -15,35 +15,44 @@ def vector_literal(values: Sequence[float]) -> str:
 
 
 class PgStore:
-    """The chunks table in Postgres with pgvector."""
+    """The chunks table in Postgres with pgvector.
+
+    Every method works on one owner's chunks only, so the owner is passed to
+    each call rather than kept on the store.
+    """
 
     def __init__(self, conn: psycopg.Connection) -> None:
         self._conn = conn
 
-    def stored_hashes(self) -> dict[str, str]:
+    def stored_hashes(self, owner: str) -> dict[str, str]:
         rows = self._conn.execute(
-            "SELECT source, min(content_hash) FROM chunks GROUP BY source",
+            "SELECT source, min(content_hash) FROM chunks WHERE owner = %s GROUP BY source",
+            (owner,),
         ).fetchall()
         self._conn.commit()
         return {source: file_hash for source, file_hash in rows}
 
     def replace_source(
         self,
+        owner: str,
         source: str,
         file_hash: str,
         chunks: Sequence[str],
         vectors: Sequence[Sequence[float]],
     ) -> None:
         rows = [
-            (source, index, content, file_hash, vector_literal(vector))
+            (owner, source, index, content, file_hash, vector_literal(vector))
             for index, (content, vector) in enumerate(zip(chunks, vectors))
         ]
         try:
             with self._conn.cursor() as cursor:
-                cursor.execute("DELETE FROM chunks WHERE source = %s", (source,))
+                cursor.execute(
+                    "DELETE FROM chunks WHERE owner = %s AND source = %s",
+                    (owner, source),
+                )
                 cursor.executemany(
-                    "INSERT INTO chunks (source, chunk_index, content, content_hash, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s::vector)",
+                    "INSERT INTO chunks (owner, source, chunk_index, content, content_hash, embedding) "
+                    "VALUES (%s, %s, %s, %s, %s, %s::vector)",
                     rows,
                 )
             self._conn.commit()
@@ -51,15 +60,18 @@ class PgStore:
             self._conn.rollback()
             raise
 
-    def remove_source(self, source: str) -> None:
-        self._conn.execute("DELETE FROM chunks WHERE source = %s", (source,))
+    def remove_source(self, owner: str, source: str) -> None:
+        self._conn.execute(
+            "DELETE FROM chunks WHERE owner = %s AND source = %s",
+            (owner, source),
+        )
         self._conn.commit()
 
-    def search(self, vector: Sequence[float], k: int) -> list[Hit]:
+    def search(self, vector: Sequence[float], k: int, owner: str) -> list[Hit]:
         rows = self._conn.execute(
             "SELECT source, chunk_index, content, embedding <=> %(vector)s::vector AS distance "
-            "FROM chunks ORDER BY distance LIMIT %(k)s",
-            {"vector": vector_literal(vector), "k": k},
+            "FROM chunks WHERE owner = %(owner)s ORDER BY distance LIMIT %(k)s",
+            {"vector": vector_literal(vector), "owner": owner, "k": k},
         ).fetchall()
         self._conn.commit()
         return [Hit(source, chunk_index, content, float(distance)) for source, chunk_index, content, distance in rows]

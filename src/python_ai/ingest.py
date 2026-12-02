@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Protocol
 
 from python_ai.chunking import DEFAULT_OVERLAP, DEFAULT_TARGET, chunk_text, content_hash
+from python_ai.db import DEFAULT_OWNER
 
 Embedder = Callable[[list[str]], list[list[float]]]
 
@@ -16,20 +17,21 @@ class SourceFile:
 
 
 class Store(Protocol):
-    def stored_hashes(self) -> dict[str, str]:
-        """File hash by source name, for every source that has chunks stored."""
+    def stored_hashes(self, owner: str) -> dict[str, str]:
+        """File hash by source name, for every source the owner has chunks stored for."""
 
     def replace_source(
         self,
+        owner: str,
         source: str,
         file_hash: str,
         chunks: Sequence[str],
         vectors: Sequence[Sequence[float]],
     ) -> None:
-        """Delete the source's chunks and store these in their place, in one step."""
+        """Delete the owner's chunks of the source and store these in their place, in one step."""
 
-    def remove_source(self, source: str) -> None:
-        """Delete every chunk of the source."""
+    def remove_source(self, owner: str, source: str) -> None:
+        """Delete every chunk of the source that belongs to the owner."""
 
 
 @dataclass(frozen=True)
@@ -83,11 +85,15 @@ def ingest(
     store: Store,
     embed: Embedder,
     *,
+    owner: str = DEFAULT_OWNER,
     target: int = DEFAULT_TARGET,
     overlap: int = DEFAULT_OVERLAP,
     progress: Callable[[str], None] | None = None,
 ) -> IngestSummary:
-    """Bring the store in line with the files.
+    """Bring the owner's chunks in the store in line with the files.
+
+    Only this owner's chunks are read, replaced or removed; other owners' copies
+    of the same file names are left alone.
 
     New and changed files are chunked, embedded and stored; unchanged files are
     left alone; sources whose file is gone are removed. A file's chunks are only
@@ -98,15 +104,17 @@ def ingest(
     progress, if given, is called with one plain line per file: as soon as the
     file is skipped, removed or stored.
     """
+    if not owner.strip():
+        raise ValueError("the owner is empty")
     report = progress or (lambda line: None)
     by_name = {file.name: file for file in files}
-    plan = plan_changes({file.name: file.hash for file in files}, store.stored_hashes())
+    plan = plan_changes({file.name: file.hash for file in files}, store.stored_hashes(owner))
 
     for name in plan.unchanged:
         report(f"{name}: unchanged, skipped")
 
     for name in plan.removed:
-        store.remove_source(name)
+        store.remove_source(owner, name)
         report(f"{name}: removed")
 
     chunks_written = 0
@@ -116,7 +124,7 @@ def ingest(
         vectors = embed(chunks) if chunks else []
         if len(vectors) != len(chunks):
             raise ValueError(f"expected {len(chunks)} embeddings for {name}, got {len(vectors)}")
-        store.replace_source(name, file.hash, chunks, vectors)
+        store.replace_source(owner, name, file.hash, chunks, vectors)
         chunks_written += len(chunks)
         noun = "chunk" if len(chunks) == 1 else "chunks"
         report(f"{name}: {len(chunks)} {noun} stored")

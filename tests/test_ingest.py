@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from python_ai.chunking import chunk_text, content_hash
+from python_ai.db import DEFAULT_OWNER
 from python_ai.ingest import (
     IngestSummary,
     SourceFile,
@@ -34,22 +35,28 @@ class FakeStore:
     def __init__(self) -> None:
         self.rows: dict[str, tuple[str, list[str], list[list[float]]]] = {}
         self.calls: list[tuple[str, str]] = []
+        # Every owner any method was called with.
+        self.owners: list[str] = []
 
-    def stored_hashes(self) -> dict[str, str]:
+    def stored_hashes(self, owner: str) -> dict[str, str]:
+        self.owners.append(owner)
         # Like the real table: a source with no chunks has no rows, so no hash.
         return {name: row[0] for name, row in self.rows.items() if row[1]}
 
     def replace_source(
         self,
+        owner: str,
         source: str,
         file_hash: str,
         chunks: Sequence[str],
         vectors: Sequence[Sequence[float]],
     ) -> None:
+        self.owners.append(owner)
         self.calls.append(("replace", source))
         self.rows[source] = (file_hash, list(chunks), [list(v) for v in vectors])
 
-    def remove_source(self, source: str) -> None:
+    def remove_source(self, owner: str, source: str) -> None:
+        self.owners.append(owner)
         self.calls.append(("remove", source))
         self.rows.pop(source, None)
 
@@ -325,6 +332,53 @@ def test_files_stored_before_a_failure_are_kept_so_a_rerun_resumes() -> None:
     assert summary.files_skipped == 1
     assert len(embedder.calls) == 1
     assert "b.md" in store.rows
+
+
+# --- owner ---------------------------------------------------------------------
+
+
+def test_the_default_owner_is_public() -> None:
+    assert DEFAULT_OWNER == "public"
+
+
+def test_every_store_call_uses_the_default_owner_unless_one_is_given() -> None:
+    store = FakeStore()
+    run([source("a.md", paragraphs("alpha", 2)), source("gone.md", paragraphs("gone", 2))], store)
+    store.owners.clear()
+
+    run([source("a.md", paragraphs("changed", 2))], store)
+
+    assert set(store.owners) == {DEFAULT_OWNER}
+    assert len(store.owners) == 3  # stored_hashes, remove gone.md, replace a.md
+
+
+def test_a_given_owner_reaches_every_store_call() -> None:
+    store = FakeStore()
+    run([source("gone.md", paragraphs("gone", 2))], store)
+    store.owners.clear()
+
+    ingest(
+        [source("a.md", paragraphs("alpha", 2))],
+        store,
+        FakeEmbedder(),
+        owner="alice",
+        target=60,
+        overlap=10,
+    )
+
+    assert set(store.owners) == {"alice"}
+    assert len(store.owners) == 3  # stored_hashes, remove gone.md, replace a.md
+
+
+@pytest.mark.parametrize("owner", ["", "  "])
+def test_a_blank_owner_is_rejected_before_anything_is_stored(owner: str) -> None:
+    store = FakeStore()
+
+    with pytest.raises(ValueError):
+        ingest([source("a.md", "text")], store, FakeEmbedder(), owner=owner)
+
+    assert store.calls == []
+    assert store.owners == []
 
 
 def test_summary_is_printed_as_four_plain_lines() -> None:

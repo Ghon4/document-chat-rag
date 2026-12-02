@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from python_ai.cli import main
+from python_ai.cli import build_parser, main
+from python_ai.db import DEFAULT_OWNER
 
 
 @pytest.mark.parametrize(
@@ -37,6 +38,23 @@ def test_missing_corpus_folder_is_reported_plainly(
 def test_an_unknown_command_is_a_usage_error() -> None:
     with pytest.raises(SystemExit) as caught:
         main(["frobnicate"], env={})
+
+    assert caught.value.code == 2
+
+
+def test_ingest_and_search_use_the_default_owner_unless_one_is_given() -> None:
+    parser = build_parser()
+
+    assert parser.parse_args(["ingest"]).owner == DEFAULT_OWNER
+    assert parser.parse_args(["ingest", "--owner", "alice"]).owner == "alice"
+    assert parser.parse_args(["search", "fixtures"]).owner == DEFAULT_OWNER
+    assert parser.parse_args(["search", "fixtures", "--owner", "bob"]).owner == "bob"
+
+
+@pytest.mark.parametrize("argv", [["ingest", "--owner", " "], ["search", "fixtures", "--owner", ""]])
+def test_a_blank_owner_is_a_usage_error(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(argv, env={})
 
     assert caught.value.code == 2
 

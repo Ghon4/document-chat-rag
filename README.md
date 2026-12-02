@@ -28,9 +28,13 @@ Optional query: `POST /chat?fail=true` returns a simulated `500` so clients can 
 
 CORS is enabled so browser clients (including Chrome) can call the API from localhost.
 
+`/chat`, `/chat/stream` and `/ask` all use the chat model named by `LLM_MODEL`. When that variable is unset or blank, the default is `gemini-3.1-flash-lite`. Each attempt waits at most `LLM_TIMEOUT_SECONDS` (default 20). A 503 is retried twice, with the wait doubling between tries, the same as a timeout or any other temporary model failure.
+
 ## Document store (Neon + pgvector)
 
-The Markdown files in `corpus/` are split into chunks, embedded with Gemini and stored in a `chunks` table in Postgres with pgvector. There is no endpoint for this yet; it is a command line.
+The Markdown files in `corpus/` are split into chunks, embedded with Gemini and stored in a `chunks` table in Postgres with pgvector. Loading and searching the store is a command line; answering questions from it is `POST /ask` (below).
+
+Every chunk has an owner, a plain text name. Ingest and search take `--owner` and default to `public`.
 
 1. Put `DATABASE_URL` (and `LLM_API_KEY`) in `.env`. See `.env.example`.
 2. Once per database, run `CREATE EXTENSION IF NOT EXISTS vector;` in the Neon SQL editor.
@@ -40,10 +44,13 @@ The Markdown files in `corpus/` are split into chunks, embedded with Gemini and 
 uv run python -m python_ai.cli migrate
 ```
 
+If the table already exists from before owners were added, the same command adds the `owner` column (existing chunks become `public`'s) and widens the unique key to `(owner, source, chunk_index)`. Running it again does nothing.
+
 4. Load the corpus. Running it again skips unchanged files, replaces changed ones and removes the chunks of deleted ones:
 
 ```bash
 uv run python -m python_ai.cli ingest
+uv run python -m python_ai.cli ingest --owner alice   # the same files, kept for another owner
 ```
 
 It prints one line per file as it goes. The free Gemini tier rate-limits embeddings, so ingest sends small batches, pauses a second between requests and waits out 429 replies (for up to ten minutes per request), so one run can take a few minutes. If it is stopped anyway, run it again: files already stored are skipped.
@@ -51,10 +58,38 @@ It prints one line per file as it goes. The free Gemini tier rate-limits embeddi
 5. Search. Prints the closest chunks as `distance  file#chunk  text`:
 
 ```bash
-uv run python -m python_ai.cli search "how do fixtures work" -k 5
+uv run python -m python_ai.cli search "how do fixtures work" -k 5 [--owner alice]
 ```
 
-The schema is in `src/python_ai/sql/schema.sql`.
+The schema is in `src/python_ai/sql/schema.sql`; the upgrade for older tables is `src/python_ai/sql/add_owner.sql`.
+
+## Ask a question
+
+`POST /ask` answers from the stored chunks of one user and says where the answer came from. The server does not read `.env` by itself, so start it with `--env-file`:
+
+```bash
+uv run uvicorn python_ai.main:app --reload --env-file .env
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I share a fixture between test files?", "user": "public"}'
+```
+
+`user` is the owner name the documents were ingested under, so `public` reaches the default corpus. Any other name only sees what was ingested with `--owner` for it, and gets the refusal if nothing was.
+
+The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user` are required and not blank; `k` (1 to 20) is optional. The response is:
+
+```json
+{
+  "answer": "...",
+  "sources": [{ "source": "pytest-fixtures.md", "chunk_index": 3, "distance": 0.31 }],
+  "grounded": true
+}
+```
+
+Only chunks whose cosine distance is at most `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are used. If there are none, or the user has no chunks, the answer is `I do not have that in the ingested documents.` with `grounded: false`, no sources, and the chat model is not called.
 
 ## Run checks
 

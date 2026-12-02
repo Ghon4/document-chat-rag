@@ -12,7 +12,11 @@ CONNECT_TIMEOUT_SECONDS = 15
 RETRY_DELAY_SECONDS = 1.0
 
 SCHEMA_PATH = Path(__file__).with_name("sql") / "schema.sql"
+OWNER_UPGRADE_PATH = Path(__file__).with_name("sql") / "add_owner.sql"
 DIMENSION_PLACEHOLDER = "{{dimension}}"
+
+# Who owns chunks when no owner is given. The SQL files use the same value.
+DEFAULT_OWNER = "public"
 
 Embedder = Callable[[list[str]], list[list[float]]]
 
@@ -70,6 +74,10 @@ def load_schema_template() -> str:
     return SCHEMA_PATH.read_text(encoding="utf-8")
 
 
+def load_owner_upgrade() -> str:
+    return OWNER_UPGRADE_PATH.read_text(encoding="utf-8")
+
+
 def render_schema(template: str, dimension: int) -> str:
     if dimension < 1:
         raise ValueError("the vector dimension must be at least 1")
@@ -92,5 +100,23 @@ def migrate(conn: psycopg.Connection, embed: Embedder) -> bool:
     if row is not None and row[0]:
         return False
     conn.execute(render_schema(load_schema_template(), probe_dimension(embed)))
+    conn.commit()
+    return True
+
+
+def add_owner_column(conn: psycopg.Connection) -> bool:
+    """Give a chunks table from before owners existed its owner column.
+
+    Existing rows become the default owner's. Returns True if the table was
+    upgraded, False if it already had the column. The table must exist.
+    """
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute "
+        "WHERE attrelid = to_regclass(current_schema() || '.chunks') "
+        "AND attname = 'owner' AND NOT attisdropped)",
+    ).fetchone()
+    if row is not None and row[0]:
+        return False
+    conn.execute(load_owner_upgrade())
     conn.commit()
     return True

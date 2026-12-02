@@ -17,7 +17,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from python_ai.db import connect, load_db_settings, migrate
+from python_ai.db import DEFAULT_OWNER, add_owner_column, connect, load_db_settings, migrate
 from python_ai.ingest import IngestSummary, ingest, read_corpus
 from python_ai.search import search
 from python_ai.settings import read_env_file
@@ -67,8 +67,8 @@ def write(folder: Path, name: str, text: str) -> None:
     (folder / name).write_text(text, encoding="utf-8")
 
 
-def run_ingest(conn: psycopg.Connection, folder: Path) -> IngestSummary:
-    return ingest(read_corpus(folder), PgStore(conn), embed, target=60, overlap=10)
+def run_ingest(conn: psycopg.Connection, folder: Path, owner: str = DEFAULT_OWNER) -> IngestSummary:
+    return ingest(read_corpus(folder), PgStore(conn), embed, owner=owner, target=60, overlap=10)
 
 
 def test_migrate_creates_the_table_once(conn: psycopg.Connection) -> None:
@@ -146,7 +146,7 @@ def test_search_returns_the_closest_chunks_first(
     write(tmp_path, "b.md", para("cherry"))
     run_ingest(conn, tmp_path)
 
-    hits = search(PgStore(conn), embed, "cherry", k=3)
+    hits = search(PgStore(conn), embed, "cherry", k=3, owner=DEFAULT_OWNER)
 
     assert len(hits) == 3
     assert hits[0].source == "b.md"
@@ -160,4 +160,131 @@ def test_search_respects_k(conn: psycopg.Connection, tmp_path: Path) -> None:
     write(tmp_path, "a.md", "\n\n".join(para(fruit) for fruit in FRUITS))
     run_ingest(conn, tmp_path)
 
-    assert len(search(PgStore(conn), embed, "apple", k=1)) == 1
+    assert len(search(PgStore(conn), embed, "apple", k=1, owner=DEFAULT_OWNER)) == 1
+
+
+# --- owners --------------------------------------------------------------------
+
+OLD_TABLE = """
+CREATE TABLE chunks (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source text NOT NULL,
+    chunk_index integer NOT NULL,
+    content text NOT NULL,
+    content_hash text NOT NULL,
+    embedding vector(4) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (source, chunk_index)
+)
+"""
+
+
+def owners_of(conn: psycopg.Connection) -> set[str]:
+    return {owner for (owner,) in conn.execute("SELECT DISTINCT owner FROM chunks").fetchall()}
+
+
+def test_a_new_table_has_an_owner_column_that_defaults_to_the_default_owner(
+    conn: psycopg.Connection,
+) -> None:
+    migrate(conn, embed)
+
+    conn.execute(
+        "INSERT INTO chunks (source, chunk_index, content, content_hash, embedding) "
+        "VALUES ('a.md', 0, 'text', 'h', '[1,1,1,1]')",
+    )
+
+    assert owners_of(conn) == {DEFAULT_OWNER}
+    assert add_owner_column(conn) is False
+
+
+def test_an_old_table_gets_the_column_and_its_rows_move_to_the_default_owner(
+    conn: psycopg.Connection,
+) -> None:
+    conn.execute(OLD_TABLE)
+    conn.execute(
+        "INSERT INTO chunks (source, chunk_index, content, content_hash, embedding) "
+        "VALUES ('a.md', 0, 'one', 'h', '[1,1,1,1]'), ('a.md', 1, 'two', 'h', '[1,1,1,1]')",
+    )
+    conn.commit()
+
+    assert add_owner_column(conn) is True
+    assert add_owner_column(conn) is False
+
+    assert owners_of(conn) == {DEFAULT_OWNER}
+    assert conn.execute("SELECT count(*) FROM chunks").fetchone() == (2,)
+    # The unique key now includes the owner: the same file can belong to two owners.
+    conn.execute(
+        "INSERT INTO chunks (owner, source, chunk_index, content, content_hash, embedding) "
+        "VALUES ('alice', 'a.md', 0, 'one', 'h', '[1,1,1,1]')",
+    )
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        conn.execute(
+            "INSERT INTO chunks (owner, source, chunk_index, content, content_hash, embedding) "
+            "VALUES ('alice', 'a.md', 0, 'again', 'h', '[1,1,1,1]')",
+        )
+
+
+def test_one_owner_never_sees_the_chunks_of_another(conn: psycopg.Connection, tmp_path: Path) -> None:
+    migrate(conn, embed)
+    alice_folder = tmp_path / "alice"
+    bob_folder = tmp_path / "bob"
+    alice_folder.mkdir()
+    bob_folder.mkdir()
+    write(alice_folder, "alice-notes.md", f"{para('apple')}\n\n{para('banana')}")
+    write(bob_folder, "bob-notes.md", para("cherry"))
+    run_ingest(conn, alice_folder, owner="alice")
+    run_ingest(conn, bob_folder, owner="bob")
+    store = PgStore(conn)
+
+    # Bob's text is the closest match to "cherry", but Alice must not get it.
+    alice_hits = search(store, embed, "cherry", k=10, owner="alice")
+    bob_hits = search(store, embed, "cherry", k=10, owner="bob")
+
+    assert alice_hits
+    assert {hit.source for hit in alice_hits} == {"alice-notes.md"}
+    assert {hit.source for hit in bob_hits} == {"bob-notes.md"}
+    assert all("cherry" not in hit.content for hit in alice_hits)
+
+
+def test_a_user_with_no_chunks_gets_nothing(conn: psycopg.Connection, tmp_path: Path) -> None:
+    migrate(conn, embed)
+    write(tmp_path, "a.md", para("apple"))
+    run_ingest(conn, tmp_path, owner="alice")
+
+    assert search(PgStore(conn), embed, "apple", k=5, owner="nobody") == []
+
+
+def test_the_same_file_name_can_belong_to_two_owners(conn: psycopg.Connection, tmp_path: Path) -> None:
+    migrate(conn, embed)
+    alice_folder = tmp_path / "alice"
+    bob_folder = tmp_path / "bob"
+    alice_folder.mkdir()
+    bob_folder.mkdir()
+    write(alice_folder, "notes.md", para("apple"))
+    write(bob_folder, "notes.md", para("banana"))
+    run_ingest(conn, alice_folder, owner="alice")
+    run_ingest(conn, bob_folder, owner="bob")
+    store = PgStore(conn)
+
+    # Ingesting a file for Bob must neither replace nor skip Alice's copy.
+    assert set(store.stored_hashes("alice")) == {"notes.md"}
+    assert set(store.stored_hashes("bob")) == {"notes.md"}
+    assert "apple" in search(store, embed, "apple", k=1, owner="alice")[0].content
+    assert "banana" in search(store, embed, "banana", k=1, owner="bob")[0].content
+
+
+def test_removing_a_file_for_one_owner_leaves_the_other_owners_copy(
+    conn: psycopg.Connection,
+    tmp_path: Path,
+) -> None:
+    migrate(conn, embed)
+    write(tmp_path, "notes.md", para("apple"))
+    run_ingest(conn, tmp_path, owner="alice")
+    run_ingest(conn, tmp_path, owner="bob")
+    (tmp_path / "notes.md").unlink()
+
+    summary = run_ingest(conn, tmp_path, owner="alice")
+
+    assert summary.files_removed == 1
+    assert PgStore(conn).stored_hashes("alice") == {}
+    assert set(PgStore(conn).stored_hashes("bob")) == {"notes.md"}

@@ -1,0 +1,328 @@
+from collections.abc import Callable
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from fakes import FakeProvider
+from python_ai.ask import MAX_DISTANCE, REFUSAL, answer_question, build_prompt
+from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
+from python_ai.llm import LLMProvider, ProviderError, ProviderNotConfigured, ProviderTimeout
+from python_ai.main import get_retriever
+from python_ai.schemas import AskResponse, Citation
+from python_ai.search import Hit
+
+ClientFor = Callable[[LLMProvider], TestClient]
+
+CLOSE = Hit("pytest-fixtures.md", 3, "A fixture is a function that provides test data.", 0.31)
+NEXT = Hit("pytest-fixtures.md", 4, "Fixtures can be shared through conftest.py.", 0.42)
+FAR = Hit("uv-projects.md", 1, "uv init creates a new project.", 0.83)
+
+
+class FakeRetriever:
+    """Stands in for the database search and records how it was called."""
+
+    def __init__(self, hits: list[Hit] | Exception) -> None:
+        self.hits = hits
+        self.calls: list[tuple[str, str, int]] = []
+
+    def __call__(self, question: str, user: str, k: int) -> list[Hit]:
+        self.calls.append((question, user, k))
+        if isinstance(self.hits, Exception):
+            raise self.hits
+        return self.hits
+
+
+def ask_client(
+    client_for: ClientFor,
+    provider: LLMProvider,
+    retriever: FakeRetriever,
+) -> TestClient:
+    client = client_for(provider)
+    client.app.dependency_overrides[get_retriever] = lambda: retriever  # type: ignore[attr-defined]
+    return client
+
+
+def body(**changes: Any) -> dict[str, Any]:
+    return {"question": "What is a fixture?", "user": "alice"} | changes
+
+
+# --- the refusal path never touches the model ----------------------------------
+
+
+def test_the_threshold_is_one_named_constant_set_to_point_six() -> None:
+    assert MAX_DISTANCE == 0.6
+
+
+def test_the_refusal_line_is_fixed() -> None:
+    assert REFUSAL == "I do not have that in the ingested documents."
+
+
+def test_a_best_distance_over_the_threshold_refuses_without_a_model_call() -> None:
+    provider = FakeProvider("should never be used")
+    hits = [Hit("a.md", 0, "text", MAX_DISTANCE + 0.01), FAR]
+
+    response = answer_question("What is a fixture?", "alice", 5, retrieve=lambda q, u, k: hits, provider=provider)
+
+    assert response == AskResponse(answer=REFUSAL, sources=[], grounded=False)
+    assert provider.messages == []
+
+
+def test_nothing_retrieved_refuses_without_a_model_call() -> None:
+    provider = FakeProvider("should never be used")
+
+    response = answer_question("What is a fixture?", "alice", 5, retrieve=lambda q, u, k: [], provider=provider)
+
+    assert response == AskResponse(answer=REFUSAL, sources=[], grounded=False)
+    assert provider.messages == []
+
+
+def test_a_best_distance_exactly_at_the_threshold_is_still_answered() -> None:
+    provider = FakeProvider("An answer.")
+    hits = [Hit("a.md", 0, "text", MAX_DISTANCE)]
+
+    response = answer_question("q", "alice", 5, retrieve=lambda q, u, k: hits, provider=provider)
+
+    assert response.grounded is True
+    assert len(provider.messages) == 1
+
+
+def test_the_refusal_over_http_has_the_same_shape(client_for: ClientFor) -> None:
+    provider = FakeProvider("should never be used")
+    client = ask_client(client_for, provider, FakeRetriever([FAR]))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == 200
+    assert response.json() == {"answer": REFUSAL, "sources": [], "grounded": False}
+    assert provider.messages == []
+
+
+def test_a_model_that_says_it_has_no_answer_is_reported_as_a_refusal() -> None:
+    provider = FakeProvider(f"  {REFUSAL}\n")
+
+    response = answer_question("q", "alice", 5, retrieve=lambda q, u, k: [CLOSE], provider=provider)
+
+    assert response == AskResponse(answer=REFUSAL, sources=[], grounded=False)
+
+
+# --- the prompt ----------------------------------------------------------------
+
+
+def test_the_prompt_holds_the_question_and_every_chunk_in_order() -> None:
+    prompt = build_prompt("What is a fixture?", [CLOSE, NEXT])
+
+    assert "What is a fixture?" in prompt
+    assert CLOSE.content in prompt
+    assert NEXT.content in prompt
+    assert prompt.index(CLOSE.content) < prompt.index(NEXT.content)
+    assert "pytest-fixtures.md" in prompt
+
+
+def test_the_prompt_tells_the_model_to_answer_only_from_the_chunks() -> None:
+    prompt = build_prompt("What is a fixture?", [CLOSE])
+
+    assert "Answer using only the excerpts below." in prompt
+    assert "Do not use outside knowledge." in prompt
+    assert "plain language" in prompt
+    assert REFUSAL in prompt
+
+
+def test_the_excerpts_come_before_the_question() -> None:
+    prompt = build_prompt("What is a fixture?", [CLOSE])
+
+    assert prompt.index(CLOSE.content) < prompt.index("What is a fixture?")
+
+
+def test_the_prompt_is_what_the_model_receives() -> None:
+    provider = FakeProvider("A fixture provides test data.")
+
+    answer_question("What is a fixture?", "alice", 5, retrieve=lambda q, u, k: [CLOSE, NEXT], provider=provider)
+
+    assert provider.messages == [build_prompt("What is a fixture?", [CLOSE, NEXT])]
+
+
+# --- citations -----------------------------------------------------------------
+
+
+def test_a_grounded_answer_cites_the_chunks_it_was_built_from() -> None:
+    provider = FakeProvider("A fixture provides test data.")
+
+    response = answer_question("q", "alice", 5, retrieve=lambda q, u, k: [CLOSE, NEXT], provider=provider)
+
+    assert response == AskResponse(
+        answer="A fixture provides test data.",
+        sources=[
+            Citation(source="pytest-fixtures.md", chunk_index=3, distance=0.31),
+            Citation(source="pytest-fixtures.md", chunk_index=4, distance=0.42),
+        ],
+        grounded=True,
+    )
+
+
+def test_chunks_over_the_threshold_are_neither_in_the_prompt_nor_cited() -> None:
+    provider = FakeProvider("A fixture provides test data.")
+
+    response = answer_question("q", "alice", 5, retrieve=lambda q, u, k: [CLOSE, FAR], provider=provider)
+
+    assert [(c.source, c.chunk_index) for c in response.sources] == [("pytest-fixtures.md", 3)]
+    assert FAR.content not in provider.messages[0]
+
+
+def test_the_response_json_has_a_stable_shape(client_for: ClientFor) -> None:
+    client = ask_client(client_for, FakeProvider("  A fixture provides test data.  "), FakeRetriever([CLOSE]))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "A fixture provides test data.",
+        "sources": [{"source": "pytest-fixtures.md", "chunk_index": 3, "distance": 0.31}],
+        "grounded": True,
+    }
+
+
+# --- who is asking -------------------------------------------------------------
+
+
+def test_retrieval_is_called_with_the_requesting_user_and_k(client_for: ClientFor) -> None:
+    retriever = FakeRetriever([CLOSE])
+    client = ask_client(client_for, FakeProvider("ok"), retriever)
+
+    client.post("/ask", json=body(user="alice", k=3))
+    client.post("/ask", json=body(user="bob", question="Another one?"))
+
+    assert retriever.calls == [
+        ("What is a fixture?", "alice", 3),
+        ("Another one?", "bob", 5),
+    ]
+
+
+def test_question_and_user_are_trimmed(client_for: ClientFor) -> None:
+    retriever = FakeRetriever([CLOSE])
+    client = ask_client(client_for, FakeProvider("ok"), retriever)
+
+    client.post("/ask", json=body(question="  What is a fixture? \n", user="  alice "))
+
+    assert retriever.calls == [("What is a fixture?", "alice", 5)]
+
+
+# --- request validation --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"user": "alice"},
+        {"question": "What is a fixture?"},
+        {"question": "", "user": "alice"},
+        {"question": "   ", "user": "alice"},
+        {"question": "What is a fixture?", "user": ""},
+        {"question": "What is a fixture?", "user": "  "},
+        {"question": "x" * 2001, "user": "alice"},
+        {"question": "What is a fixture?", "user": "u" * 101},
+        {"question": "What is a fixture?", "user": "alice", "k": 0},
+        {"question": "What is a fixture?", "user": "alice", "k": 21},
+        {"question": "What is a fixture?", "user": "alice", "k": "many"},
+        {"question": "What is a fixture?", "user": "alice", "k": None},
+    ],
+    ids=[
+        "no question",
+        "no user",
+        "empty question",
+        "blank question",
+        "empty user",
+        "blank user",
+        "question too long",
+        "user too long",
+        "k is zero",
+        "k too large",
+        "k is text",
+        "k is null",
+    ],
+)
+def test_a_bad_request_is_a_422_and_nothing_runs(client_for: ClientFor, payload: dict[str, Any]) -> None:
+    provider = FakeProvider("should never be used")
+    retriever = FakeRetriever([CLOSE])
+    client = ask_client(client_for, provider, retriever)
+
+    response = client.post("/ask", json=payload)
+
+    assert response.status_code == 422
+    assert retriever.calls == []
+    assert provider.messages == []
+
+
+def test_k_is_optional_and_the_largest_allowed_value_works(client_for: ClientFor) -> None:
+    retriever = FakeRetriever([CLOSE])
+    client = ask_client(client_for, FakeProvider("ok"), retriever)
+
+    assert client.post("/ask", json=body()).status_code == 200
+    assert client.post("/ask", json=body(k=20)).status_code == 200
+    assert [call[2] for call in retriever.calls] == [5, 20]
+
+
+# --- failures ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (ProviderNotConfigured("The language model is not configured."), 503),
+        (ProviderTimeout("The language model took too long to answer."), 504),
+        (ProviderError("The language model returned an unreadable reply."), 502),
+    ],
+)
+def test_model_failures_use_the_same_statuses_as_chat(
+    client_for: ClientFor,
+    error: Exception,
+    status: int,
+) -> None:
+    client = ask_client(client_for, FakeProvider(error=error), FakeRetriever([CLOSE]))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == status
+    assert response.json()["detail"] == str(error)
+
+
+@pytest.mark.parametrize("reply", ["", "   "])
+def test_an_empty_model_reply_is_a_502(client_for: ClientFor, reply: str) -> None:
+    client = ask_client(client_for, FakeProvider(reply), FakeRetriever([CLOSE]))
+
+    assert client.post("/ask", json=body()).status_code == 502
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (MissingDatabaseUrl("DATABASE_URL is not set. Add it to .env."), 503),
+        (DatabaseUnavailable("Could not connect to the database."), 503),
+        (ProviderError("The language model is rate limited right now. Try again soon."), 502),
+        (ProviderTimeout("The language model took too long to answer."), 504),
+    ],
+)
+def test_retrieval_failures_are_reported_and_the_model_is_not_called(
+    client_for: ClientFor,
+    error: Exception,
+    status: int,
+) -> None:
+    provider = FakeProvider("should never be used")
+    client = ask_client(client_for, provider, FakeRetriever(error))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == status
+    assert response.json()["detail"] == str(error)
+    assert provider.messages == []
+
+
+def test_a_database_error_does_not_leak_its_message(client_for: ClientFor) -> None:
+    error = psycopg.errors.UndefinedTable('relation "chunks" does not exist at host db.example')
+    client = ask_client(client_for, FakeProvider("ok"), FakeRetriever(error))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == 503
+    assert "db.example" not in response.text

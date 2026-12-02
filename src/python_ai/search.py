@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 DEFAULT_K = 5
+MAX_K = 20
 SNIPPET_CHARS = 200
 
 Embedder = Callable[[list[str]], list[list[float]]]
@@ -17,17 +18,27 @@ class Hit:
 
 
 class SearchStore(Protocol):
-    def search(self, vector: Sequence[float], k: int) -> list[Hit]:
-        """The k chunks closest to the vector by cosine distance, closest first."""
+    def search(self, vector: Sequence[float], k: int, owner: str) -> list[Hit]:
+        """The owner's k chunks closest to the vector by cosine distance, closest first."""
 
 
-def search(store: SearchStore, embed: Embedder, query: str, k: int = DEFAULT_K) -> list[Hit]:
+def search(
+    store: SearchStore,
+    embed: Embedder,
+    query: str,
+    k: int = DEFAULT_K,
+    *,
+    owner: str,
+) -> list[Hit]:
+    """The owner's k closest chunks. Chunks of other owners are never returned."""
     if not query.strip():
         raise ValueError("the query is empty")
+    if not owner.strip():
+        raise ValueError("the owner is empty")
     if k < 1:
         raise ValueError("k must be at least 1")
     vector = embed([query])[0]
-    return store.search(vector, k)
+    return store.search(vector, k, owner)
 
 
 def format_hit(hit: Hit) -> str:

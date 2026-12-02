@@ -3,10 +3,13 @@ import logging
 from collections.abc import Iterator
 from typing import Annotated
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from python_ai.ask import answer_question
+from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.llm import (
     LLMError,
     LLMProvider,
@@ -15,7 +18,8 @@ from python_ai.llm import (
     validate_reply,
 )
 from python_ai.providers.gemini import GeminiProvider
-from python_ai.schemas import ChatRequest, ChatResponse
+from python_ai.retrieval import Retriever, retrieve_from_database
+from python_ai.schemas import AskRequest, AskResponse, ChatRequest, ChatResponse
 from python_ai.settings import load_settings
 
 logging.basicConfig(level=logging.INFO)
@@ -100,6 +104,35 @@ def chat_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def get_retriever() -> Retriever:
+    return retrieve_from_database
+
+
+@app.post("/ask", response_model=AskResponse)
+def ask(
+    body: AskRequest,
+    provider: Annotated[LLMProvider, Depends(get_provider)],
+    retrieve: Annotated[Retriever, Depends(get_retriever)],
+) -> AskResponse:
+    try:
+        return answer_question(body.question, body.user, body.k, retrieve=retrieve, provider=provider)
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("ask failed while querying the document store")
+        raise HTTPException(
+            status_code=503,
+            detail="The document store could not be queried.",
+        ) from None
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from None
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
 
 
 def main() -> None:

@@ -131,6 +131,23 @@ def test_server_error_then_success_is_retried() -> None:
     assert len(script.requests) == 2
 
 
+def test_503_is_retried_twice_with_backoff_and_keeps_the_timeout() -> None:
+    settings = replace(SETTINGS, timeout_seconds=20.0)
+    script = Script(error_response(503), error_response(503), error_response(503))
+    provider, sleeps = build(script, settings)
+
+    with pytest.raises(ProviderError) as info:
+        provider.complete("hi")
+
+    assert len(script.requests) == 3  # first try plus two retries
+    assert len(sleeps) == 2
+    assert sleeps[0] > 0
+    assert sleeps[1] == pytest.approx(sleeps[0] * 2)
+    assert "temporarily unavailable" in str(info.value).lower()
+    for request in script.requests:
+        assert request.extensions["timeout"]["read"] == 20.0
+
+
 def test_429_with_retry_after_waits_then_succeeds() -> None:
     script = Script(error_response(429, **{"Retry-After": "3"}), completion("ok"))
     provider, sleeps = build(script)
