@@ -8,7 +8,13 @@ from fakes import MockReplyProvider
 from python_ai.llm import LLMProvider
 from python_ai.main import app, get_provider
 
-LLM_ENV_VARS = ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT_SECONDS")
+LLM_ENV_VARS = (
+    "LLM_API_KEY",
+    "LLM_BASE_URL",
+    "LLM_MODEL",
+    "LLM_EMBEDDING_MODEL",
+    "LLM_TIMEOUT_SECONDS",
+)
 
 
 @pytest.fixture(autouse=True)

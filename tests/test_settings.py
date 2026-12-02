@@ -1,6 +1,9 @@
+import os
+from pathlib import Path
+
 import pytest
 
-from python_ai.settings import load_settings
+from python_ai.settings import load_env_file, load_settings, read_env_file
 
 
 def test_defaults_when_nothing_is_set() -> None:
@@ -9,6 +12,7 @@ def test_defaults_when_nothing_is_set() -> None:
     assert settings.api_key is None
     assert settings.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
     assert settings.model == "gemini-3.1-flash-lite"
+    assert settings.embedding_model == "gemini-embedding-001"
     assert settings.timeout_seconds == 20
 
 
@@ -16,6 +20,7 @@ def test_values_come_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", "abc")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
     monkeypatch.setenv("LLM_MODEL", "other-model")
+    monkeypatch.setenv("LLM_EMBEDDING_MODEL", "other-embedder")
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "7.5")
 
     settings = load_settings()
@@ -23,7 +28,14 @@ def test_values_come_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.api_key == "abc"
     assert settings.base_url == "https://example.test/v1"
     assert settings.model == "other-model"
+    assert settings.embedding_model == "other-embedder"
     assert settings.timeout_seconds == 7.5
+
+
+def test_blank_embedding_model_falls_back_to_default() -> None:
+    settings = load_settings({"LLM_EMBEDDING_MODEL": "  "})
+
+    assert settings.embedding_model == "gemini-embedding-001"
 
 
 def test_blank_key_counts_as_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -46,3 +58,51 @@ def test_repr_does_not_show_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", "super-secret-value")
 
     assert "super-secret-value" not in repr(load_settings())
+
+
+# --- .env file -----------------------------------------------------------------
+
+
+def test_env_file_is_parsed(tmp_path: Path) -> None:
+    path = tmp_path / ".env"
+    path.write_text(
+        "# a comment\n"
+        "\n"
+        "PLAIN=one\n"
+        "SPACED = two words \n"
+        'QUOTED="three"\n'
+        "SINGLE='four'\n"
+        "export EXPORTED=five\n"
+        "WITH_EQUALS=a=b\n"
+        "not a setting\n",
+        encoding="utf-8",
+    )
+
+    assert read_env_file(path) == {
+        "PLAIN": "one",
+        "SPACED": "two words",
+        "QUOTED": "three",
+        "SINGLE": "four",
+        "EXPORTED": "five",
+        "WITH_EQUALS": "a=b",
+    }
+
+
+def test_missing_env_file_reads_as_empty(tmp_path: Path) -> None:
+    assert read_env_file(tmp_path / "nope.env") == {}
+
+
+def test_load_env_file_does_not_override_the_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / ".env"
+    path.write_text("FROM_FILE=file\nALREADY_SET=file\n", encoding="utf-8")
+    monkeypatch.delenv("FROM_FILE", raising=False)
+    monkeypatch.setenv("ALREADY_SET", "shell")
+
+    load_env_file(path)
+
+    assert os.environ["FROM_FILE"] == "file"
+    assert os.environ["ALREADY_SET"] == "shell"
+    monkeypatch.delenv("FROM_FILE")

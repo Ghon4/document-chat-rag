@@ -28,11 +28,45 @@ Optional query: `POST /chat?fail=true` returns a simulated `500` so clients can 
 
 CORS is enabled so browser clients (including Chrome) can call the API from localhost.
 
+## Document store (Neon + pgvector)
+
+The Markdown files in `corpus/` are split into chunks, embedded with Gemini and stored in a `chunks` table in Postgres with pgvector. There is no endpoint for this yet; it is a command line.
+
+1. Put `DATABASE_URL` (and `LLM_API_KEY`) in `.env`. See `.env.example`.
+2. Once per database, run `CREATE EXTENSION IF NOT EXISTS vector;` in the Neon SQL editor.
+3. Create the table. The vector size is read from one real embedding:
+
+```bash
+uv run python -m python_ai.cli migrate
+```
+
+4. Load the corpus. Running it again skips unchanged files, replaces changed ones and removes the chunks of deleted ones:
+
+```bash
+uv run python -m python_ai.cli ingest
+```
+
+5. Search. Prints the closest chunks as `distance  file#chunk  text`:
+
+```bash
+uv run python -m python_ai.cli search "how do fixtures work" -k 5
+```
+
+The schema is in `src/python_ai/sql/schema.sql`.
+
 ## Run checks
 
 ```bash
 uv run pytest
 ```
+
+Tests that need the real database are skipped by default. With `DATABASE_URL` set, run them with:
+
+```bash
+uv run pytest -m database
+```
+
+They create and drop their own schema, so the real `chunks` table is not touched.
 
 ## Flutter client
 

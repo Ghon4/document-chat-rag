@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 MAX_RETRIES = 2
 BASE_DELAY_SECONDS = 0.5
 MAX_JITTER_SECONDS = 0.25
+# Texts per embeddings request. The API accepts up to 100.
+EMBED_BATCH_SIZE = 50
 
 
 class _Usage(BaseModel):
@@ -51,6 +53,15 @@ class _Choice(BaseModel):
 class _Completion(BaseModel):
     choices: list[_Choice] = Field(min_length=1)
     usage: _Usage | None = None
+
+
+class _EmbeddingItem(BaseModel):
+    index: int | None = None
+    embedding: list[float] = Field(min_length=1)
+
+
+class _Embeddings(BaseModel):
+    data: list[_EmbeddingItem]
 
 
 class _Delta(BaseModel):
@@ -132,13 +143,65 @@ class GeminiProvider(LLMProvider):
         deadline = started + self._total_limit
 
         with httpx.Client(transport=self._transport) as client:
-            sent = self._send_with_retries(client, payload, deadline, stream=False)
+            sent = self._send_with_retries(
+                client, "/chat/completions", payload, deadline, stream=False
+            )
 
         if sent.response is None:
             self._log("llm call failed", started, sent.attempts, status=sent.status)
             assert sent.failure is not None
             raise sent.failure
         return self._read_reply(sent.response, started, sent.attempts)
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Return one embedding vector per text, in the same order.
+
+        Texts are sent in batches of EMBED_BATCH_SIZE. Each batch has its own
+        retries and time limit, same as a chat call.
+        """
+        self._require_key()
+        vectors: list[list[float]] = []
+        with httpx.Client(transport=self._transport) as client:
+            for start in range(0, len(texts), EMBED_BATCH_SIZE):
+                batch = texts[start:start + EMBED_BATCH_SIZE]
+                vectors.extend(self._embed_batch(client, batch))
+
+        if len({len(vector) for vector in vectors}) > 1:
+            logger.warning(
+                "embed unreadable model=%s reason=mixed_dimensions",
+                self._settings.embedding_model,
+            )
+            raise ProviderError("The language model returned an unreadable reply.")
+        return vectors
+
+    def _embed_batch(self, client: httpx.Client, batch: list[str]) -> list[list[float]]:
+        model = self._settings.embedding_model
+        payload = {"model": model, "input": batch}
+        started = time.monotonic()
+        deadline = started + self._total_limit
+
+        sent = self._send_with_retries(client, "/embeddings", payload, deadline, stream=False)
+        if sent.response is None:
+            self._log("embed failed", started, sent.attempts, model=model, status=sent.status)
+            assert sent.failure is not None
+            raise sent.failure
+
+        try:
+            items = _Embeddings.model_validate_json(sent.response.content).data
+        except ValidationError:
+            items = []
+        if len(items) != len(batch):
+            self._log("embed unreadable", started, sent.attempts, model=model, status=sent.status)
+            raise ProviderError("The language model returned an unreadable reply.")
+
+        # Each vector carries the index of its text; use it rather than the order.
+        def position(i: int) -> int:
+            index = items[i].index
+            return i if index is None else index
+
+        order = sorted(range(len(items)), key=position)
+        self._log("embed ok", started, sent.attempts, model=model, texts=len(batch))
+        return [items[i].embedding for i in order]
 
     def stream(self, message: str) -> Iterator[str]:
         # Checked here, not inside the generator, so a missing key is reported
@@ -152,7 +215,9 @@ class GeminiProvider(LLMProvider):
         deltas = 0
 
         with httpx.Client(transport=self._transport) as client:
-            sent = self._send_with_retries(client, payload, deadline, stream=True)
+            sent = self._send_with_retries(
+                client, "/chat/completions", payload, deadline, stream=True
+            )
             if sent.response is None:
                 self._log(
                     "llm stream failed",
@@ -193,6 +258,7 @@ class GeminiProvider(LLMProvider):
     def _send_with_retries(
         self,
         client: httpx.Client,
+        path: str,
         payload: dict[str, object],
         deadline: float,
         *,
@@ -204,7 +270,7 @@ class GeminiProvider(LLMProvider):
         the caller must close it.
         """
         settings = self._settings
-        url = f"{settings.base_url.rstrip('/')}/chat/completions"
+        url = f"{settings.base_url.rstrip('/')}{path}"
         headers = {"Authorization": f"Bearer {settings.api_key}"}
         attempts = 0
         status: int | None = None
@@ -309,7 +375,15 @@ class GeminiProvider(LLMProvider):
         )
         return completion.choices[0].message.content
 
-    def _log(self, event: str, started: float, attempts: int, **fields: int | None) -> None:
+    def _log(
+        self,
+        event: str,
+        started: float,
+        attempts: int,
+        *,
+        model: str | None = None,
+        **fields: int | None,
+    ) -> None:
         latency_ms = round((time.monotonic() - started) * 1000)
         extra = " ".join(f"{name}={value}" for name, value in fields.items())
         level = logging.INFO if event.endswith(" ok") else logging.WARNING
@@ -317,7 +391,7 @@ class GeminiProvider(LLMProvider):
             level,
             "%s model=%s latency_ms=%d attempts=%d %s",
             event,
-            self._settings.model,
+            model or self._settings.model,
             latency_ms,
             attempts,
             extra,

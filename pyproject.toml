@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.162.5",
     "httpx>=0.28.0",
+    "psycopg[binary]>=3.2",
     "uvicorn[standard]>=0.40.0",
 ]
 
@@ -16,6 +17,13 @@ python-ai = "python_ai:main"
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+markers = [
+    "database: needs a real Postgres with pgvector (DATABASE_URL); run with -m database",
+]
+# The default run skips the database tests. Run them with: pytest -m database
+addopts = "-m 'not database'"
 
 [dependency-groups]
 dev = [
