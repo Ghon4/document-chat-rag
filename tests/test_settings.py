@@ -59,6 +59,28 @@ def test_bad_timeout_falls_back_to_default(
     assert load_settings().timeout_seconds == 20
 
 
+def test_github_repo_is_unset_by_default() -> None:
+    assert load_settings({}).github_repo is None
+
+
+def test_github_repo_is_read_and_trimmed() -> None:
+    assert load_settings({"GITHUB_REPO": "  mghon/python-ai "}).github_repo == "mghon/python-ai"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "  ", "python-ai", "mghon/", "/python-ai", "a/b/c", "mghon / python-ai", "https://github.com/a/b"],
+)
+def test_a_github_repo_that_is_not_owner_slash_name_counts_as_unset(value: str) -> None:
+    assert load_settings({"GITHUB_REPO": value}).github_repo is None
+
+
+def test_github_repo_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_REPO", "mghon/python-ai")
+
+    assert load_settings().github_repo == "mghon/python-ai"
+
+
 def test_repr_does_not_show_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", "super-secret-value")
 

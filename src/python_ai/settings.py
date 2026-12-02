@@ -1,4 +1,5 @@
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,6 +9,9 @@ DEFAULT_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_TIMEOUT_SECONDS = 20.0
 
+# GitHub's own rule for names: letters, digits, dot, dash, underscore.
+_REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -16,6 +20,8 @@ class Settings:
     model: str
     timeout_seconds: float
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    # The one repository the agent may propose an issue for, as "owner/name".
+    github_repo: str | None = None
 
 
 def _parse_timeout(raw: str | None) -> float:
@@ -26,6 +32,12 @@ def _parse_timeout(raw: str | None) -> float:
     except ValueError:
         return DEFAULT_TIMEOUT_SECONDS
     return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+
+
+def _parse_repo(raw: str | None) -> str | None:
+    """A well-formed owner/name, or None when unset or malformed."""
+    value = (raw or "").strip()
+    return value if _REPO_PATTERN.fullmatch(value) else None
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -40,6 +52,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             (env.get("LLM_EMBEDDING_MODEL") or "").strip() or DEFAULT_EMBEDDING_MODEL
         ),
         timeout_seconds=_parse_timeout(env.get("LLM_TIMEOUT_SECONDS")),
+        github_repo=_parse_repo(env.get("GITHUB_REPO")),
     )
 
 

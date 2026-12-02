@@ -18,15 +18,19 @@ from python_ai.llm import (
     ProviderTimeout,
     validate_reply,
 )
+from python_ai.policy import PolicyViolation
+from python_ai.propose import propose_action
 from python_ai.providers.gemini import GeminiProvider
 from python_ai.retrieval import Retriever, retrieve_from_database
 from python_ai.schemas import (
+    ActionProposal,
     AskRequest,
     AskResponse,
     ChatRequest,
     ChatResponse,
     DocumentsQuery,
     DocumentsResponse,
+    ProposeRequest,
 )
 from python_ai.settings import load_settings
 
@@ -131,6 +135,40 @@ def ask(
     except psycopg.Error:
         # The driver's message can name the host, so it stays in the log only.
         logger.exception("ask failed while querying the document store")
+        raise HTTPException(
+            status_code=503,
+            detail="The document store could not be queried.",
+        ) from None
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from None
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+def get_github_repo() -> str | None:
+    return load_settings().github_repo
+
+
+@app.post("/agent/propose", response_model=ActionProposal)
+def agent_propose(
+    body: ProposeRequest,
+    provider: Annotated[LLMProvider, Depends(get_provider)],
+    retrieve: Annotated[Retriever, Depends(get_retriever)],
+    repo: Annotated[str | None, Depends(get_github_repo)],
+) -> ActionProposal:
+    if repo is None:
+        raise HTTPException(status_code=503, detail="GITHUB_REPO is not set. Add it to .env.")
+    try:
+        return propose_action(body.goal, body.user, repo, retrieve=retrieve, provider=provider)
+    except PolicyViolation as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("propose failed while querying the document store")
         raise HTTPException(
             status_code=503,
             detail="The document store could not be queried.",

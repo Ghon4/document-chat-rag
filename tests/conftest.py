@@ -14,6 +14,7 @@ LLM_ENV_VARS = (
     "LLM_MODEL",
     "LLM_EMBEDDING_MODEL",
     "LLM_TIMEOUT_SECONDS",
+    "GITHUB_REPO",
 )
 
 
