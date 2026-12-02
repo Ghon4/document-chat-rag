@@ -1,5 +1,23 @@
 # python-ai
 
+A document-grounded chat app: a FastAPI and pgvector backend that answers only from your documents, cites the chunks it used, and refuses when they do not cover the question.
+
+[![tests](https://github.com/Ghon4/python-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/python-ai/actions/workflows/tests.yml)
+
+## Demo
+
+| Answer with sources | Answer from another file |
+| --- | --- |
+| ![Ask screen answering where the FastAPI docs are, citing chunks of fastapi-first-steps.md](docs/img/02-fastapi-answer.png) | ![Ask screen answering how to add a dependency with uv, citing chunks of uv-projects.md](docs/img/04-uv-answer.png) |
+
+| Refusal | Documents |
+| --- | --- |
+| ![Ask screen with the refusal card for a question the documents do not cover](docs/img/05-refusal.png) | ![Documents screen listing the stored files with chunk counts](docs/img/06-documents.png) |
+
+The full 43-second screen recording is linked from the [Releases page](https://github.com/Ghon4/python-ai/releases).
+
+## Overview
+
 A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask and Documents screens.
 
 ## What it does
@@ -53,14 +71,14 @@ cd python-ai
 uv sync
 ```
 
-2. Create a Neon project and copy its connection string. Create an API key for the Gemini API.
+2. Create a [Neon](https://neon.com) project and copy its connection string. Create an API key for the Gemini API in [Google AI Studio](https://aistudio.google.com/apikey).
 
-3. Copy `.env.example` to `.env` and fill in your own values. `.env` is ignored by git; never commit it.
+3. Copy `.env.example` to `.env` (`cp .env.example .env`, or `Copy-Item .env.example .env` in PowerShell) and fill in your own values. `.env` is ignored by git; never commit it.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `LLM_API_KEY` | yes | `your-api-key-here` |
-| `DATABASE_URL` | yes | `postgresql://user:password@host/dbname?sslmode=require` |
+| `LLM_API_KEY` | yes | Your Gemini API key |
+| `DATABASE_URL` | yes | Your Neon connection string, in the form `postgresql://user:password@host/dbname?sslmode=require` |
 | `LLM_BASE_URL` | no | OpenAI-compatible endpoint. Default: `https://generativelanguage.googleapis.com/v1beta/openai` |
 | `LLM_MODEL` | no | Chat model for `/chat`, `/chat/stream` and `/ask`. `.env.example` sets `gemini-3.5-flash-lite`, which matches the committed eval report. Unset or blank falls back to `gemini-3.1-flash-lite` |
 | `LLM_EMBEDDING_MODEL` | no | Embedding model. Default: `gemini-embedding-001` |
@@ -230,6 +248,10 @@ End to end, the 31-question run in `evals/report.md` averaged 2.0 s per question
 - **One small corpus.** Eight Markdown files, and the eval measures that set only. The numbers say how the pipeline behaves on it, not how it would on other documents.
 - **Users are plain names.** The `user` field is an owner label sent by the client; there is no login. It isolates data between names, but it is not authentication.
 
-## Demo
+## Recording script
 
-`docs/demo.md` has the checklist for a 60-second screen recording of the app.
+`docs/demo.md` has the script and checklist used to record the demo clip.
+
+## License
+
+[MIT](LICENSE)

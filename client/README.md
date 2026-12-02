@@ -1,13 +1,14 @@
 # python_ai_client
 
-Flutter client for the local `python-ai` mock chat API.
+Flutter client for the `python-ai` backend (see the [root README](../README.md)).
 
 ## What it does
 
-- Posts `{ "message": "..." }` to `POST /chat` with [`dio`](https://pub.dev/packages/dio)
-- Shows loading, success, and handled error states
-- Optionally sends `?fail=true` to practice simulated server failures
-- Retries once automatically on connection / 5xx errors, and exposes a Retry button in the UI
+- **Chat**: streams replies from `POST /chat/stream`, with a Retry button on errors.
+- **Ask**: sends a question to `POST /ask` and shows the answer with tappable citations, or a separate card when the documents do not cover the question.
+- **Documents**: lists the stored files and their chunk counts from `GET /documents`.
+- Every screen shows loading, success and error states explicitly.
+- All HTTP calls live in one class, `ChatApi` (built on [`dio`](https://pub.dev/packages/dio)), so tests can replace it with a fake.
 
 ## Base URL
 
@@ -21,6 +22,8 @@ Override at run time:
 ```bash
 flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000
 ```
+
+Ask and Documents use the user name `public`. To use another, add `--dart-define=API_USER=alice`.
 
 ## Run
 
@@ -37,4 +40,4 @@ flutter run
 flutter test
 ```
 
-Chat API tests use a mocked Dio adapter and do not require the backend to be running.
+The tests use a mocked Dio adapter and a fake `ChatApi`, so they do not need the backend to be running.
