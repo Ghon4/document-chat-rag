@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'ask_models.dart';
 import 'chat_api.dart';
 import 'config.dart';
-import 'error_state.dart';
+import 'document_card.dart';
 import 'page_body.dart';
+import 'state_views.dart';
+import 'theme.dart';
 
 enum _DocumentsState { loading, loaded, error }
 
@@ -71,25 +73,54 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   Widget _buildBody(BuildContext context) {
     switch (_state) {
       case _DocumentsState.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const _LoadingList();
       case _DocumentsState.error:
-        return ErrorState(message: _error ?? 'Unknown error', onRetry: _load);
+        return SingleChildScrollView(
+          child: ErrorState(message: _error ?? 'Unknown error', onRetry: _load),
+        );
       case _DocumentsState.loaded:
         if (_documents.isEmpty) {
-          return const Text('No documents have been ingested yet.');
-        }
-        return ListView(
-          children: [
-            for (final document in _documents)
-              ListTile(
-                leading: const Icon(Icons.description_outlined),
-                title: Text(document.source),
-                subtitle: Text(
-                  document.chunks == 1 ? '1 chunk' : '${document.chunks} chunks',
-                ),
+          // Scrollable so a large text size can never overflow the column.
+          return const Center(
+            child: SingleChildScrollView(
+              child: EmptyView(
+                icon: Icons.folder_open_outlined,
+                title: 'No documents have been ingested yet.',
+                hint: 'Files you ingest show up here with their chunk counts.',
               ),
-          ],
+            ),
+          );
+        }
+        return ListView.separated(
+          itemCount: _documents.length,
+          separatorBuilder: (context, index) =>
+              const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (context, index) =>
+              DocumentCard(document: _documents[index]),
         );
     }
+  }
+}
+
+/// Placeholder cards while the list loads. Announced once, as one thing.
+class _LoadingList extends StatelessWidget {
+  const _LoadingList();
+
+  static const int _placeholders = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Loading documents',
+      excludeSemantics: true,
+      child: ListView.separated(
+        key: const Key('documents-loading'),
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: _placeholders,
+        separatorBuilder: (context, index) =>
+            const SizedBox(height: AppSpacing.sm),
+        itemBuilder: (context, index) => const DocumentCardPlaceholder(),
+      ),
+    );
   }
 }

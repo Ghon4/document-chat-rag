@@ -5,8 +5,8 @@ import 'ask_models.dart';
 import 'chat_api.dart';
 import 'chat_bubble.dart';
 import 'config.dart';
-import 'error_state.dart';
 import 'page_body.dart';
+import 'state_views.dart';
 import 'theme.dart';
 
 enum _AskState { idle, loading, answer, refusal, error }
@@ -126,9 +126,10 @@ class _AskScreenState extends State<AskScreen> {
 
   Widget _buildResult(BuildContext context) {
     if (_state == _AskState.idle) {
-      return Text(
-        'Ask a question about your documents.',
-        style: Theme.of(context).textTheme.bodyLarge,
+      return const EmptyView(
+        icon: Icons.question_answer_outlined,
+        title: 'Ask a question about your documents.',
+        hint: 'Try something like "What is a pytest fixture?".',
       );
     }
     // Every other state starts with the question as a user bubble.
@@ -147,7 +148,7 @@ class _AskScreenState extends State<AskScreen> {
       case _AskState.idle:
         return const SizedBox.shrink(); // handled in _buildResult
       case _AskState.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const LoadingView(message: 'Looking through your documents...');
       case _AskState.answer:
         return AnswerCard(response: _response!);
       case _AskState.refusal:

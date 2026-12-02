@@ -4,6 +4,7 @@ import 'chat_api.dart';
 import 'chat_bubble.dart';
 import 'config.dart';
 import 'page_body.dart';
+import 'state_views.dart';
 import 'theme.dart';
 
 enum _ChatUiState { idle, loading, streaming, success, error }
@@ -148,28 +149,43 @@ class _ChatScreenState extends State<ChatScreen> {
               onSubmitted: (_) => _send(),
             ),
             const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Simulate server failure (?fail=true)'),
-                    value: _simulateFailure,
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _simulateFailure = value),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                FilledButton(
-                  onPressed: _busy ? null : _send,
-                  child: const Text('Send'),
-                ),
-              ],
-            ),
+            _buildControls(context),
           ],
         ),
       ),
+    );
+  }
+
+  /// The failure switch and the Send button. Side by side normally; stacked
+  /// when the user's text size is large, so the switch label keeps a readable
+  /// width instead of wrapping into a tall, narrow column.
+  Widget _buildControls(BuildContext context) {
+    final failSwitch = SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Simulate server failure (?fail=true)'),
+      value: _simulateFailure,
+      onChanged: _busy
+          ? null
+          : (value) => setState(() => _simulateFailure = value),
+    );
+    final sendButton = FilledButton(
+      onPressed: _busy ? null : _send,
+      child: const Text('Send'),
+    );
+
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    if (largeText) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [failSwitch, sendButton],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: failSwitch),
+        const SizedBox(width: AppSpacing.md),
+        sendButton,
+      ],
     );
   }
 
@@ -177,9 +193,10 @@ class _ChatScreenState extends State<ChatScreen> {
   /// current state puts under it.
   Widget _buildConversation(BuildContext context) {
     if (_state == _ChatUiState.idle) {
-      return Text(
-        'Send a message to talk to the mock API.',
-        style: Theme.of(context).textTheme.bodyLarge,
+      return const EmptyView(
+        icon: Icons.chat_bubble_outline,
+        title: 'Send a message to talk to the mock API.',
+        hint: 'Try something like "Tell me a joke".',
       );
     }
     final sent = _sentMessage;
@@ -202,7 +219,7 @@ class _ChatScreenState extends State<ChatScreen> {
       case _ChatUiState.idle:
         return const SizedBox.shrink(); // handled in _buildConversation
       case _ChatUiState.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const TypingIndicator();
       case _ChatUiState.streaming:
         return ChatBubble.reply(text: _reply ?? '');
       case _ChatUiState.success:
@@ -223,19 +240,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         );
       case _ChatUiState.error:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _error ?? 'Unknown error',
-              style: textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            OutlinedButton(onPressed: _send, child: const Text('Retry')),
-          ],
-        );
+        return ErrorState(message: _error ?? 'Unknown error', onRetry: _send);
     }
   }
 }

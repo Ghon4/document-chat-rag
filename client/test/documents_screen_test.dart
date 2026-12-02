@@ -18,17 +18,21 @@ void main() {
     pending = Completer<List<DocumentInfo>>();
     api = FakeApi(onList: (user) => pending.future);
     await tester.pumpWidget(
-      MaterialApp(home: DocumentsScreen(api: api, user: 'alice')),
+      MaterialApp(
+        home: DocumentsScreen(api: api, user: 'alice'),
+      ),
     );
   }
 
-  testWidgets('loads the documents for the user and shows a spinner meanwhile',
-      (tester) async {
-    await pumpScreen(tester);
+  testWidgets(
+    'loads the documents for the user and shows placeholders meanwhile',
+    (tester) async {
+      await pumpScreen(tester);
 
-    expect(api.listed, ['alice']);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-  });
+      expect(api.listed, ['alice']);
+      expect(find.byKey(const Key('documents-loading')), findsOneWidget);
+    },
+  );
 
   testWidgets('lists each file with its chunk count', (tester) async {
     await pumpScreen(tester);
@@ -39,7 +43,7 @@ void main() {
     ]);
     await tester.pump();
 
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('documents-loading')), findsNothing);
     expect(find.text('notes.md'), findsOneWidget);
     expect(find.text('3 chunks'), findsOneWidget);
     expect(find.text('uv-projects.md'), findsOneWidget);
@@ -70,7 +74,7 @@ void main() {
     await tester.pump();
 
     expect(api.listed, ['alice', 'alice']);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byKey(const Key('documents-loading')), findsOneWidget);
 
     pending.complete(const [DocumentInfo(source: 'notes.md', chunks: 2)]);
     await tester.pump();
