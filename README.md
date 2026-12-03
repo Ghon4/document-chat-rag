@@ -14,16 +14,16 @@ A document-grounded chat app: a FastAPI and pgvector backend that answers only f
 | --- | --- |
 | ![Ask screen with the refusal card for a question the documents do not cover](docs/img/05-refusal.png) | ![Documents screen listing the stored files with chunk counts](docs/img/06-documents.png) |
 
-The full 43-second screen recording is linked from the [Releases page](https://github.com/Ghon4/python-ai/releases).
+Two screen recordings are attached to the [v0.2.0 release](https://github.com/Ghon4/python-ai/releases/tag/v0.2.0): the 58-second document chat (a question, a cited answer, a citation, the refusal, the Documents tab) and the 53-second bounded agent (a proposal, one approved issue, the audit rows, an out-of-bounds goal refused).
 
 ### Proof it ran
 
-On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed into the app became a proposal, one tap on Approve sent exactly one request, and issue #2 appeared in this repository. Approving the same proposal again returned the stored result and created no duplicate. The audit log recorded one row per decision:
+On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed into the app became a proposal, one tap on Approve sent exactly one request, and issue #2 appeared in this repository. The run recorded on 4 Dec 2026 approved one proposal the same way and created issue #3, which the clip attached to v0.2.0 shows. Approving the same proposal again returned the stored result and created no duplicate. The audit log recorded one row per decision:
 
 | Decision | What it means |
 | --- | --- |
 | proposed | The draft passed the allow-check and waited for a person |
-| executed | Approved, one request sent, issue #2 created |
+| executed | Approved, one request sent, one issue created (issue #2, then issue #3) |
 | rejected | Refused in the app, nothing sent |
 | refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
 
