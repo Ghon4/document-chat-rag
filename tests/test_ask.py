@@ -6,7 +6,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fakes import FakeProvider
-from python_ai.ask import MAX_DISTANCE, REFUSAL, answer_question, build_prompt
+from python_ai.ask import (
+    MAX_DISTANCE,
+    MAX_PARTS,
+    MIN_PART_WORDS,
+    PART_K,
+    REFUSAL,
+    answer_question,
+    build_prompt,
+    split_question,
+)
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.llm import LLMProvider, ProviderError, ProviderNotConfigured, ProviderTimeout
 from python_ai.main import get_retriever
@@ -333,3 +342,201 @@ def test_a_database_error_does_not_leak_its_message(client_for: ClientFor) -> No
 
     assert response.status_code == 503
     assert "db.example" not in response.text
+
+
+# --- questions with several parts ----------------------------------------------
+
+BODY_MODEL = (
+    "In FastAPI, how do I declare a request body model and add my own validation rule to one of its fields?"
+)
+BODY_PART = "In FastAPI, how do I declare a request body model"
+RULE_PART = "add my own validation rule to one of its fields"
+
+BODY_CHUNK = Hit("fastapi-request-body.md", 2, "Declare the body as a model that inherits from BaseModel.", 0.35)
+RULE_CHUNK = Hit("pydantic-validators.md", 5, "A field validator adds your own rule to one field.", 0.41)
+OTHER_CHUNK = Hit("pydantic-models.md", 9, "Models are classes that inherit from BaseModel.", 0.45)
+
+
+class ByQuery:
+    """A retriever that answers by the exact query text and records every call."""
+
+    def __init__(self, table: dict[str, list[Hit]]) -> None:
+        self.table = table
+        self.calls: list[tuple[str, str, int]] = []
+
+    def __call__(self, question: str, user: str, k: int) -> list[Hit]:
+        self.calls.append((question, user, k))
+        return self.table.get(question, [])
+
+
+@pytest.mark.parametrize(
+    ("question", "parts"),
+    [
+        (BODY_MODEL, [BODY_PART, RULE_PART]),
+        (
+            "How do I parametrize a pytest fixture, and how do I share one fixture instance across the whole test session?",
+            ["How do I parametrize a pytest fixture", "how do I share one fixture instance across the whole test session"],
+        ),
+        (
+            "How do I make a Pydantic model immutable and also reject fields it does not define?",
+            ["How do I make a Pydantic model immutable", "reject fields it does not define"],
+        ),
+        (
+            "How do I install uv on Windows; how do I upgrade it afterwards to the newest release?",
+            ["How do I install uv on Windows", "how do I upgrade it afterwards to the newest release"],
+        ),
+        (
+            "What is the difference between before and after field validators, and how do I raise an error from one?",
+            [
+                "What is the difference between before and after field validators",
+                "how do I raise an error from one",
+            ],
+        ),
+    ],
+    ids=["verb after and", "comma and", "and also", "semicolon", "inner and is not a split"],
+)
+def test_a_question_with_two_parts_is_split_at_the_joint(question: str, parts: list[str]) -> None:
+    assert split_question(question) == parts
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is a fixture?",
+        "Can a FastAPI endpoint take a request body together with path and query parameters?",
+        "What is the difference between before and after field validators in Pydantic?",
+        "How do I add and remove a dependency?",
+        "How do I install uv on Windows and",
+        "   ",
+    ],
+    ids=["one clause", "short right side", "and between two words", "short both sides", "dangling and", "blank"],
+)
+def test_a_question_that_is_one_thing_is_not_split(question: str) -> None:
+    assert split_question(question) == [" ".join(question.split()).rstrip("?").strip()]
+
+
+def test_the_split_ignores_case_extra_spaces_and_the_question_mark() -> None:
+    parts = split_question("  How do I make a   Pydantic model immutable AND ALSO reject fields it does not define?  ")
+
+    assert parts == ["How do I make a Pydantic model immutable", "reject fields it does not define"]
+
+
+def test_a_part_must_have_enough_words_on_both_sides() -> None:
+    assert MIN_PART_WORDS == 6
+    five = "one two three four five"
+    six = "one two three four five six"
+
+    assert len(split_question(f"{six} and {five}")) == 1
+    assert len(split_question(f"{five} and {six}")) == 1
+    assert len(split_question(f"{six} and {six}")) == 2
+
+
+def test_a_question_is_split_into_at_most_the_allowed_number_of_parts() -> None:
+    clause = "how do I do something useful today"
+    question = ", and ".join([clause] * 6)
+
+    parts = split_question(question)
+
+    assert MAX_PARTS == 3
+    assert len(parts) == MAX_PARTS
+    assert parts[0] == clause
+    assert parts[-1].count(clause) == 4
+
+
+def test_a_one_part_question_is_retrieved_once_like_before() -> None:
+    retriever = ByQuery({"What is a fixture?": [CLOSE]})
+
+    answer_question("What is a fixture?", "alice", 5, retrieve=retriever, provider=FakeProvider("ok"))
+
+    assert retriever.calls == [("What is a fixture?", "alice", 5)]
+
+
+def test_a_question_with_two_parts_is_retrieved_whole_and_then_per_part_for_the_same_user() -> None:
+    retriever = ByQuery({BODY_MODEL: [BODY_CHUNK], BODY_PART: [BODY_CHUNK], RULE_PART: [RULE_CHUNK]})
+
+    answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=FakeProvider("ok"))
+
+    assert retriever.calls == [
+        (BODY_MODEL, "alice", 5),
+        (BODY_PART, "alice", PART_K),
+        (RULE_PART, "alice", PART_K),
+    ]
+
+
+def test_a_part_never_asks_for_more_chunks_than_the_request_allows() -> None:
+    retriever = ByQuery({})
+
+    answer_question(BODY_MODEL, "alice", 2, retrieve=retriever, provider=FakeProvider("ok"))
+
+    assert [call[2] for call in retriever.calls] == [2, 2, 2]
+
+
+def test_a_chunk_only_one_part_finds_reaches_the_model_and_the_citations() -> None:
+    # The whole question only finds the body chunk. Before parts were searched on
+    # their own, the model never saw the validator chunk and refused.
+    retriever = ByQuery({BODY_MODEL: [BODY_CHUNK, OTHER_CHUNK], RULE_PART: [RULE_CHUNK]})
+    provider = FakeProvider("Declare a model, then add a field validator.")
+
+    response = answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=provider)
+
+    assert RULE_CHUNK.content in provider.messages[0]
+    assert BODY_CHUNK.content in provider.messages[0]
+    assert response.grounded is True
+    assert {(c.source, c.chunk_index) for c in response.sources} == {
+        ("fastapi-request-body.md", 2),
+        ("pydantic-models.md", 9),
+        ("pydantic-validators.md", 5),
+    }
+
+
+def test_a_chunk_found_by_several_searches_is_used_once_with_its_closest_distance() -> None:
+    closer = Hit(BODY_CHUNK.source, BODY_CHUNK.chunk_index, BODY_CHUNK.content, 0.2)
+    retriever = ByQuery({BODY_MODEL: [BODY_CHUNK], BODY_PART: [closer], RULE_PART: [BODY_CHUNK]})
+    provider = FakeProvider("ok")
+
+    response = answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=provider)
+
+    assert [(c.source, c.chunk_index, c.distance) for c in response.sources] == [
+        ("fastapi-request-body.md", 2, 0.2),
+    ]
+    assert provider.messages[0].count(BODY_CHUNK.content) == 1
+
+
+def test_the_chunks_are_given_to_the_model_closest_first() -> None:
+    retriever = ByQuery({BODY_MODEL: [OTHER_CHUNK], RULE_PART: [RULE_CHUNK], BODY_PART: [BODY_CHUNK]})
+
+    response = answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=FakeProvider("ok"))
+
+    assert [c.distance for c in response.sources] == [0.35, 0.41, 0.45]
+
+
+def test_a_part_that_finds_only_far_chunks_adds_nothing() -> None:
+    far = Hit("uv-projects.md", 0, "Unrelated.", MAX_DISTANCE + 0.1)
+    retriever = ByQuery({BODY_MODEL: [BODY_CHUNK], RULE_PART: [far]})
+    provider = FakeProvider("ok")
+
+    response = answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=provider)
+
+    assert [c.source for c in response.sources] == ["fastapi-request-body.md"]
+    assert far.content not in provider.messages[0]
+
+
+def test_a_question_with_parts_is_still_refused_when_nothing_is_close() -> None:
+    far = Hit("uv-projects.md", 0, "Unrelated.", MAX_DISTANCE + 0.1)
+    retriever = ByQuery({BODY_MODEL: [far], BODY_PART: [far], RULE_PART: [far]})
+    provider = FakeProvider("should never be used")
+
+    response = answer_question(BODY_MODEL, "alice", 5, retrieve=retriever, provider=provider)
+
+    assert response == AskResponse(answer=REFUSAL, sources=[], grounded=False)
+    assert provider.messages == []
+
+
+def test_a_failure_while_searching_a_part_is_not_swallowed() -> None:
+    def retrieve(question: str, user: str, k: int) -> list[Hit]:
+        if question == RULE_PART:
+            raise ProviderTimeout("The language model took too long to answer.")
+        return [BODY_CHUNK]
+
+    with pytest.raises(ProviderTimeout):
+        answer_question(BODY_MODEL, "alice", 5, retrieve=retrieve, provider=FakeProvider("ok"))

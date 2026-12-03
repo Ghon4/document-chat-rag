@@ -3,178 +3,351 @@
     {
       "question": "How do I start a FastAPI app in development mode?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "fastapi-first-steps.md"
     },
     {
       "question": "Where can I see the interactive API documentation of a FastAPI app?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "fastapi-first-steps.md"
     },
     {
       "question": "How do I declare a request body in a FastAPI path operation?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "fastapi-request-body.md"
     },
     {
       "question": "Can a FastAPI endpoint take a request body together with path and query parameters?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "fastapi-request-body.md"
     },
     {
       "question": "How do I validate a dictionary against a Pydantic model?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pydantic-models.md"
     },
     {
       "question": "How do I forbid extra attributes on a Pydantic model?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pydantic-models.md"
     },
     {
       "question": "What is a RootModel in Pydantic?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pydantic-models.md"
     },
     {
       "question": "What is the difference between before and after field validators in Pydantic?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pydantic-validators.md"
     },
     {
       "question": "How do I raise a validation error from inside a Pydantic validator?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pydantic-validators.md"
     },
     {
       "question": "How do I run teardown code after a pytest fixture?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pytest-fixtures.md"
     },
     {
       "question": "What scopes can a pytest fixture have?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pytest-fixtures.md"
     },
     {
       "question": "What is an autouse fixture in pytest?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pytest-fixtures.md"
     },
     {
       "question": "How do I run one pytest test function with several sets of arguments?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pytest-parametrize.md"
     },
     {
       "question": "What is pytest_generate_tests used for?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "pytest-parametrize.md"
     },
     {
       "question": "How do I install uv on Windows?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "uv-installation.md"
     },
     {
       "question": "How do I upgrade uv to the latest version?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "uv-installation.md"
     },
     {
       "question": "How do I add a dependency to a project with uv?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "uv-projects.md"
     },
     {
       "question": "How do I add a development dependency with uv?",
       "user": "public",
+      "kind": "direct",
       "expect": "answer",
       "source": "uv-projects.md"
     },
     {
       "question": "What is the capital of Australia?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "What is a good recipe for chocolate cake?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "Who wrote the play Hamlet?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "How do I change a flat bicycle tire?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "How do I use React hooks to manage component state?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "How do I set up a Kubernetes ingress controller?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "How do I tune the query planner in PostgreSQL?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "In FastAPI, how do I declare a request body model and add my own validation rule to one of its fields?",
       "user": "public",
+      "kind": "multi-part",
       "expect": "answer",
       "source": "fastapi-request-body.md"
     },
     {
       "question": "How do I parametrize a pytest fixture, and how do I share one fixture instance across the whole test session?",
       "user": "public",
+      "kind": "multi-part",
       "expect": "answer",
       "source": "pytest-fixtures.md"
     },
     {
       "question": "How do I add pytest to a uv project as a development dependency, and how do I share a fixture between several test modules?",
       "user": "public",
+      "kind": "multi-part",
       "expect": "answer",
       "source": "uv-projects.md"
     },
     {
       "question": "How do I make a Pydantic model immutable and also reject fields it does not define?",
       "user": "public",
+      "kind": "multi-part",
       "expect": "answer",
       "source": "pydantic-models.md"
     },
     {
       "question": "How do I create and apply Django ORM migrations after changing a model?",
       "user": "public",
+      "kind": "off-topic",
       "expect": "refuse"
     },
     {
       "question": "How do I set up Celery task queues with a Redis broker?",
       "user": "public",
+      "kind": "off-topic",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I uninstall uv?",
+      "user": "public",
+      "kind": "direct",
+      "expect": "answer",
+      "source": "uv-installation.md"
+    },
+    {
+      "question": "How do I copy a Pydantic model while changing one of its fields?",
+      "user": "public",
+      "kind": "direct",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "How do I run teardown code after a pytest fixture, and what scopes can that fixture have?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "pytest-fixtures.md"
+    },
+    {
+      "question": "How do I run one pytest test function with several sets of arguments, and what is the pytest_generate_tests hook used for?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "pytest-parametrize.md"
+    },
+    {
+      "question": "How do I install uv on Windows, and how do I upgrade it to the latest version afterwards?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "uv-installation.md"
+    },
+    {
+      "question": "How do I add a dependency to a uv project, and how do I remove one again later?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "uv-projects.md"
+    },
+    {
+      "question": "What is the difference between before and after field validators in Pydantic, and how do I raise a validation error from inside one?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "pydantic-validators.md"
+    },
+    {
+      "question": "How do I start a FastAPI app in development mode, and where can I see its interactive API documentation?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "fastapi-first-steps.md"
+    },
+    {
+      "question": "Can a FastAPI endpoint take a request body together with path parameters, and how do I read the body's attributes inside the function?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "fastapi-request-body.md"
+    },
+    {
+      "question": "What is a RootModel in Pydantic, and how do I copy a model while updating one of its fields?",
+      "user": "public",
+      "kind": "multi-part",
+      "expect": "answer",
+      "source": "pydantic-models.md"
+    },
+    {
+      "question": "How do I protect a FastAPI endpoint with OAuth2 password authentication?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I use dependency injection with Depends in FastAPI?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I run a background task after returning a response in FastAPI?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I accept a file upload in a FastAPI endpoint?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I load settings from environment variables with Pydantic BaseSettings?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I customize how a Pydantic field is serialized with a field serializer?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I define a discriminated union in Pydantic?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I use monkeypatch to change an environment variable in a pytest test?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I measure test coverage with pytest-cov?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I run pytest tests in parallel with pytest-xdist?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I create a virtual environment with uv venv?",
+      "user": "public",
+      "kind": "near-miss",
+      "expect": "refuse"
+    },
+    {
+      "question": "How do I pin the Python version of a project with uv python pin?",
+      "user": "public",
+      "kind": "near-miss",
       "expect": "refuse"
     }
   ]

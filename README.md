@@ -68,7 +68,7 @@ flowchart LR
 An `/ask` request goes through these steps:
 
 1. The question is embedded.
-2. The closest chunks of that user are fetched from pgvector.
+2. The closest chunks of that user are fetched from pgvector. If the question asks two things at once ("how do I X, and how do I Y"), each part is searched on its own as well, and the closest chunks of every part are added, so one part cannot crowd the other out (`split_question` in `src/python_ai/ask.py`).
 3. Chunks farther than `MAX_DISTANCE` (0.6, in `src/python_ai/ask.py`) are dropped. If none are left, the answer is the refusal text and the model is not called.
 4. Otherwise the chunks and the question go to the chat model, which is told to answer only from them.
 5. The reply is validated and returned with the chunks it was built from.
@@ -202,21 +202,52 @@ When nothing is close enough, the answer is `I do not have that in the ingested 
 
 ## Run the eval
 
-`evals/golden.json` holds 31 questions asked as the `public` user: 22 that the corpus answers (each names the file that must be cited; four of them need information from more than one chunk or file, and name the main one) and 9 that must be refused (two of them sound technical but are not covered, such as Django migrations and Celery). The eval sends them through the same code `/ask` uses and scores each one without a model judging it:
+`evals/golden.json` holds 53 questions, all asked as the `public` user. Each has a `kind`:
+
+| Kind | Questions | Expected | What it tests |
+| --- | --- | --- | --- |
+| `direct` | 20 | answer | One document answers it; the file that must be cited is named. |
+| `multi-part` | 12 | answer | Compound phrasing ("how do I X, and how do I Y"). The answer is in the corpus, but a single search tends to find only one half. The file that must be cited is the main one; a few parts also need a second file. |
+| `near-miss` | 12 | refuse | About FastAPI, Pydantic, pytest or uv, but asks for something the corpus does not cover (OAuth2, `Depends`, `BaseSettings`, `monkeypatch`, `uv venv`, ...). Most of the question's words match the corpus, so these catch retrieval that is too eager. |
+| `off-topic` | 9 | refuse | Nothing to do with the corpus (the capital of Australia, Django migrations, Celery, ...). |
+
+The eval sends every question through the same code `/ask` uses and scores each one without a model judging it:
 
 - **refusal**: refused exactly when the golden set says so;
 - **citation**: the expected file is among the cited sources (answerable questions);
 - **groundedness**: at least `GROUNDEDNESS_THRESHOLD` (0.5, in `src/python_ai/evals.py`) of the answer's distinct content words appear in the chunks it cites (answerable questions).
 
+A question passes when every check that applies to it passes. The golden set may grow but the loader refuses fewer than 50 questions, or fewer than 5 of any kind, and it checks that every expected source is a real corpus file before any model call.
+
 ```bash
 uv run python -m python_ai.cli eval
 ```
 
-The options are `--golden` (default `evals/golden.json`), `--report` (default `evals/report.md`) and `--pause` (seconds between questions, default 4). It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, and writes the Markdown report. A run costs 31 embeddings and at most 22 model calls and takes a few minutes: embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts.
+The options are `--golden` (default `evals/golden.json`), `--report` (default `evals/report.md`), `--results` (default `evals/results.json`) and `--pause` (seconds between questions, default 4). It needs `DATABASE_URL`, `LLM_API_KEY` and the corpus already ingested for `public`. It prints one line per question, then the totals, the totals per kind and what changed, and writes two files:
 
-Run it after changing the prompt, the threshold, chunking or the corpus, and commit the new report with the change. The committed `evals/report.md` was produced with `LLM_MODEL=gemini-3.5-flash-lite`; set the same value to compare like with like.
+- `evals/results.json` is the record of the run: the settings, the totals, the totals per kind, and for every question what was asked, what came back (answer, cited files, error), each check and the latency. It is what tools should read.
+- `evals/report.md` is generated from that file and the previous results, so the two always agree.
 
-Current result: 29 of 31 questions pass every check (refusal 29/31, citation 20/22, groundedness 20/22). The two failures are described under "Known limits".
+A run costs about 77 embeddings (53 questions, plus one per part of each multi-part question) and at most 53 model calls, and takes several minutes: embeddings wait out 429 replies, and a failed model call is tried again after 30 seconds, up to three attempts. It fits the free tier. Run it after changing the prompt, the threshold, retrieval, chunking or the corpus, and commit `results.json` and `report.md` with the change. The committed files were produced with `LLM_MODEL=gemini-3.5-flash-lite`; set the same value to compare like with like.
+
+### How to read the report
+
+- **Totals**: each check over the questions it applies to. Citation and groundedness do not apply to questions that must be refused.
+- **By kind**: questions that passed every check, per kind. A drop in `near-miss` means the system answers things it should refuse; a drop in `multi-part` means compound questions lose half their evidence again.
+- **Change since the previous results**: compared question by question (matched by their text) with the `results.json` that was on disk before this run replaced it. *New passes* failed before and pass now. *New failures* passed before and fail now; these are the regressions. *Unchanged* counts the rest. Questions added to or removed from the golden set are listed apart and never count as regressions.
+- **Per question** and **Worst failures**: every row, and the five worst failures with the full answer that was given.
+
+### The regression gate
+
+```bash
+uv run python -m python_ai.cli eval --check
+```
+
+`--check` runs the same questions, prints the totals and the delta, and exits with code 1 if any question that passed in the committed `results.json` now fails (an error with no response counts as a failure). A question that failed before, a question that is new, and a question that was removed never fail the check. It writes nothing, so a failing run cannot become the new baseline; run `eval` without `--check` to refresh `results.json` and `report.md` once the change is accepted. It stops before any model call if `results.json` is missing or unreadable, so create it with a plain run first.
+
+### Why the eval is not in CI
+
+Every run calls the Gemini API with a real key and reads the real database, and the free tier limits requests per minute and per day. Putting that in CI would need a secret in the workflow, make the build slow and flaky when a 429 arrives, and spend quota on every push. The workflow in `.github/workflows/tests.yml` therefore runs only the unit tests, which use fakes and no network. The eval is a local command you run on purpose, and the gate is `eval --check` before you commit a change to retrieval, the prompt or the corpus.
 
 ## Run the Flutter app
 
@@ -263,14 +294,13 @@ From the server logs of a 25-question eval run (one `/ask` is one embed call and
 | Embedding call (`embed ok`) | about 0.5 s | about 0.7 s | 0.8 s |
 | Chat call (`llm call ok`) | about 0.9 s | about 1.3 s | 1.4 s |
 
-End to end, the 31-question run in `evals/report.md` averaged 2.0 s per question (max 2.5 s), which includes the database query. Those runs were against a warm database.
+End to end, the 31-question eval run of 2 Dec averaged 2.0 s per question (max 2.5 s), which includes the database query; the latency line of `evals/report.md` has the figure for the latest run. A multi-part question adds one embedding call per part. Those runs were against a warm database.
 
 ### Known limits
 
 - **Free-tier rate limits.** The Gemini free tier limits requests per minute and per day. Ingest and the eval pause between requests and wait out 429 replies, so they are slow rather than broken, but a busy `/ask` endpoint can still get a 429 from the provider after its retries and return an error to the client.
 - **Neon cold start.** A free Neon compute scales to zero after a few minutes without traffic. The first request after that has to wake it up and can take noticeably longer than the figures above, or fail to connect once; a second try normally works. Run a `search` or open the Documents screen before a demo.
-- **Two eval questions fail (29 of 31).** Questions 26 and 29 in `evals/report.md` are two-part questions (for example "make a Pydantic model immutable and also reject undefined fields") and both come back as a refusal although the corpus has the answer. Question 29 is a ranking problem: the chunks that answer it do not rank high enough among the retrieved ones, so the model is not given what it needs. A cap on how many chunks one file may contribute to the results was tried and made no difference: the score was 29 of 31 before and after, so it is not in the code. The question is left as a known failure rather than tuned for.
-- **One small corpus.** Eight Markdown files, and the eval measures that set only. The numbers say how the pipeline behaves on it, not how it would on other documents.
+- **Compound questions 26 and 29 still fail.** The 2 Dec eval run passed 29 of 31 questions. The two that failed, 26 and 29, were two-part questions ("declare a request body model and add my own validation rule", "make a Pydantic model immutable and also reject undefined fields") that came back as refusals although the corpus has the answers. The likely cause, not yet confirmed: a question that asks two things has one embedding that sits between both topics, so the closest chunks may cover one part and crowd out the other, and the model, told to answer only from the excerpts, refuses. A cap on how many chunks one file may contribute, tried earlier, made no difference. A retrieval change now also searches each part of such a question on its own and adds the closest chunks of every part (step 2 of the `/ask` request above). It did not fix 26 or 29: the 3 Dec live run in `evals/report.md` still refuses both, with 51 of 53 questions passing and 10 of 12 multi-part questions passing. The prompt, `MAX_DISTANCE` and the refusal rule are unchanged, so refusals of uncovered questions are unaffected. The part-splitting is by punctuation and conjunctions, so a compound question without "and", "; " or ", and" is still searched as one. Question 26 names `fastapi-request-body.md` as its source, but its second half (a custom validation rule) is covered by `pydantic-validators.md`; the source is the main file, as for the other multi-part questions.- **One small corpus.** Eight Markdown files, and the eval measures that set only. The numbers say how the pipeline behaves on it, not how it would on other documents.
 - **Users are plain names.** The `user` field is an owner label sent by the client; there is no login. It isolates data between names, but it is not authentication.
 
 ## Recording script

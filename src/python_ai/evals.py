@@ -9,8 +9,14 @@ three things without any model judging the result:
 - groundedness: for an answerable question, enough of the answer's words appear
   in the chunks it cites (a rough proxy, see overlap).
 
-The report turns the scores into a Markdown file that is committed, so a change
-in quality shows up as a change in the diff.
+Every question has a kind (direct, multi-part, near-miss, off-topic), so the
+results can be read per kind.
+
+A run is saved as results.json, the machine-readable record. The Markdown report
+is generated from that file, together with the results of the previous run, so
+a change in quality shows up as a change in the diff and in the report's delta
+section. A regression is a question that passed in the previous results and
+fails now.
 """
 
 import json
@@ -28,9 +34,23 @@ from python_ai.ask import MAX_DISTANCE
 from python_ai.llm import LLMError, ProviderNotConfigured
 from python_ai.schemas import AskResponse
 
-# The golden set is exactly this big, so a question cannot be dropped quietly.
-EXPECTED_ANSWERABLE = 22
-EXPECTED_REFUSALS = 9
+# What a question is testing:
+#   direct      one document answers it
+#   multi-part  compound phrasing; the answer is still in the corpus
+#   near-miss   about a covered tool (FastAPI, Pydantic, pytest, uv) but asks for
+#               something the corpus lacks, so the words match and no answer exists
+#   off-topic   nothing to do with the corpus
+Kind = Literal["direct", "multi-part", "near-miss", "off-topic"]
+KINDS: tuple[Kind, ...] = ("direct", "multi-part", "near-miss", "off-topic")
+ANSWER_KINDS: frozenset[Kind] = frozenset({"direct", "multi-part"})
+
+# The golden set may grow but not shrink below this, so questions cannot be
+# dropped quietly, and every kind keeps a few questions.
+MIN_QUESTIONS = 50
+MIN_PER_KIND = 5
+
+# Bump when the shape of results.json changes.
+RESULTS_VERSION: Literal[1] = 1
 
 # An answer is grounded when at least this share of its distinct words, filler
 # words left out, also appear in the chunks it cites.
@@ -78,6 +98,7 @@ class GoldenQuestion(BaseModel):
 
     question: str
     user: str
+    kind: Kind
     expect: Literal["answer", "refuse"]
     # The corpus file that has to be cited. Only for questions that are answered.
     source: str | None = None
@@ -93,6 +114,13 @@ class GoldenQuestion(BaseModel):
             raise ValueError("an answerable question needs a source")
         if self.expect == "refuse" and self.source is not None:
             raise ValueError("a question that must be refused cannot have a source")
+        return self
+
+    @model_validator(mode="after")
+    def kind_goes_with_expectation(self) -> Self:
+        wanted = "answer" if self.kind in ANSWER_KINDS else "refuse"
+        if self.expect != wanted:
+            raise ValueError(f"kind {self.kind!r} goes with expect {wanted!r}, not {self.expect!r}")
         return self
 
 
@@ -118,7 +146,7 @@ def load_golden_set(
     """Read and check the golden set.
 
     The file is {"questions": [...]}. Besides the shape of each entry it must
-    hold EXPECTED_ANSWERABLE answerable and EXPECTED_REFUSALS refused questions,
+    hold at least MIN_QUESTIONS questions, at least MIN_PER_KIND of each kind,
     with no question twice. If known_sources is given, every expected source has
     to be one of them, so a misspelled file name is caught before any model call.
     """
@@ -141,13 +169,16 @@ def load_golden_set(
             raise GoldenSetError(f'The question "{item.question}" appears twice in {path.name}.')
         seen.add(item.question)
 
-    answerable = sum(1 for item in questions if item.expect == "answer")
-    refusals = len(questions) - answerable
-    if (answerable, refusals) != (EXPECTED_ANSWERABLE, EXPECTED_REFUSALS):
+    if len(questions) < MIN_QUESTIONS:
         raise GoldenSetError(
-            f"The golden set must have {EXPECTED_ANSWERABLE} answerable and "
-            f"{EXPECTED_REFUSALS} refused questions, found {answerable} and {refusals}.",
+            f"The golden set must have at least {MIN_QUESTIONS} questions, found {len(questions)}.",
         )
+    for kind in KINDS:
+        found = sum(1 for item in questions if item.kind == kind)
+        if found < MIN_PER_KIND:
+            raise GoldenSetError(
+                f"The golden set must have at least {MIN_PER_KIND} {kind} questions, found {found}.",
+            )
 
     if known_sources is not None:
         for item in questions:
@@ -209,6 +240,10 @@ class Score:
     citation_ok: bool | None
     grounded_ok: bool | None
     overlap: float | None
+
+    @property
+    def kind(self) -> Kind:
+        return self.question.kind
 
     @property
     def failed(self) -> list[str]:
@@ -276,8 +311,11 @@ def score_outcome(outcome: Outcome) -> Score:
     )
 
 
-@dataclass(frozen=True)
-class Totals:
+class Totals(BaseModel):
+    """Counts over some questions: all of them, or those of one kind."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     questions: int
     answerable: int
     refusal_passed: int
@@ -299,9 +337,18 @@ def summarize(scores: Sequence[Score]) -> Totals:
         grounded_passed=sum(1 for score in scores if score.grounded_ok),
         passed=sum(1 for score in scores if score.passed),
         errors=sum(1 for score in scores if score.got == "error"),
-        mean_latency=sum(latencies) / len(latencies) if latencies else 0.0,
-        max_latency=max(latencies, default=0.0),
+        mean_latency=round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
+        max_latency=round(max(latencies, default=0.0), 2),
     )
+
+
+def summarize_by_kind(scores: Sequence[Score]) -> dict[Kind, Totals]:
+    """Totals for each kind that has questions, in the order of KINDS."""
+    return {
+        kind: summarize([score for score in scores if score.kind == kind])
+        for kind in KINDS
+        if any(score.kind == kind for score in scores)
+    }
 
 
 def summary_lines(totals: Totals) -> list[str]:
@@ -313,6 +360,11 @@ def summary_lines(totals: Totals) -> list[str]:
         f"every check passed: {totals.passed}/{totals.questions}",
         f"errors (no response): {totals.errors}",
     ]
+
+
+def kind_lines(by_kind: dict[Kind, Totals]) -> list[str]:
+    """One console line per kind: questions that passed every check, over its questions."""
+    return [f"{kind}: {totals.passed}/{totals.questions}" for kind, totals in by_kind.items()]
 
 
 # --- running -------------------------------------------------------------------
@@ -380,6 +432,202 @@ def _ask_with_retries(
     return Outcome(asked, None, message, latency)
 
 
+# --- the results file ----------------------------------------------------------
+
+
+class ResultsError(ValueError):
+    """The results file is missing or wrong. The message is safe to print."""
+
+
+class QuestionResult(BaseModel):
+    """One question as saved in results.json: what was asked, what came back, how it scored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    user: str
+    kind: Kind
+    expect: Literal["answer", "refuse"]
+    source: str | None
+    got: Literal["answered", "refused", "error"]
+    passed: bool
+    # The names of the checks that failed. Empty exactly when passed is true.
+    failed: list[str]
+    refusal_ok: bool
+    citation_ok: bool | None
+    grounded_ok: bool | None
+    overlap: float | None
+    cited: list[str]
+    latency_seconds: float
+    error: str | None
+    answer: str | None
+
+    @model_validator(mode="after")
+    def passed_agrees_with_failed(self) -> Self:
+        if self.passed == bool(self.failed):
+            raise ValueError(f'"{self.question}" has passed={self.passed} but failed={self.failed}')
+        return self
+
+
+class EvalResults(BaseModel):
+    """A whole run: the settings it ran with, the totals, and every question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1]
+    generated_on: date
+    model: str
+    groundedness_threshold: float
+    max_distance: float
+    totals: Totals
+    by_kind: dict[Kind, Totals]
+    questions: list[QuestionResult]
+
+    @model_validator(mode="after")
+    def questions_are_unique(self) -> Self:
+        seen: set[str] = set()
+        for item in self.questions:
+            if item.question in seen:
+                raise ValueError(f'the question "{item.question}" appears twice')
+            seen.add(item.question)
+        return self
+
+
+def _result_of(score: Score) -> QuestionResult:
+    asked = score.question
+    return QuestionResult(
+        question=asked.question,
+        user=asked.user,
+        kind=asked.kind,
+        expect=asked.expect,
+        source=asked.source,
+        got=score.got,
+        passed=score.passed,
+        failed=score.failed,
+        refusal_ok=score.refusal_ok,
+        citation_ok=score.citation_ok,
+        grounded_ok=score.grounded_ok,
+        overlap=None if score.overlap is None else round(score.overlap, 4),
+        cited=score.cited,
+        latency_seconds=round(score.latency_seconds, 2),
+        error=score.error,
+        answer=score.answer,
+    )
+
+
+def build_results(scores: Sequence[Score], *, generated_on: date, model: str) -> EvalResults:
+    """The record of one run, in question order."""
+    return EvalResults(
+        version=RESULTS_VERSION,
+        generated_on=generated_on,
+        model=model,
+        groundedness_threshold=GROUNDEDNESS_THRESHOLD,
+        max_distance=MAX_DISTANCE,
+        totals=summarize(scores),
+        by_kind=summarize_by_kind(scores),
+        questions=[_result_of(score) for score in scores],
+    )
+
+
+def results_text(results: EvalResults) -> str:
+    """The text of results.json: indented JSON that ends with a newline."""
+    return results.model_dump_json(indent=2) + "\n"
+
+
+def write_results(path: Path, results: EvalResults) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(results_text(results), encoding="utf-8", newline="\n")
+
+
+def load_results(path: Path) -> EvalResults:
+    """Read and check a results file written by write_results."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ResultsError(f"Results file not found: {path}") from None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ResultsError(f"{path.name} is not valid JSON.") from None
+    try:
+        return EvalResults.model_validate(data)
+    except ValidationError as exc:
+        raise ResultsError(f"{path.name} is not a valid results file: {_describe(exc)}") from None
+
+
+# --- comparing two runs --------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Delta:
+    """What changed between a previous run and a current one. Questions are matched by their text."""
+
+    previous_date: date
+    previous_model: str
+    new_passes: list[str]  # failed before, pass now
+    new_failures: list[str]  # passed before, fail now
+    still_passing: int
+    still_failing: int
+    added: list[str]  # not in the previous run
+    added_passing: int
+    removed: list[str]  # not in the current run
+
+    @property
+    def regressions(self) -> list[str]:
+        """The questions that passed before and fail now. A new or removed question is never one."""
+        return self.new_failures
+
+
+def compute_delta(previous: EvalResults, current: EvalResults) -> Delta:
+    before = {item.question: item.passed for item in previous.questions}
+    now = {item.question: item.passed for item in current.questions}
+    new_passes: list[str] = []
+    new_failures: list[str] = []
+    added: list[str] = []
+    added_passing = 0
+    still_passing = 0
+    still_failing = 0
+    for question, passed in now.items():
+        if question not in before:
+            added.append(question)
+            added_passing += passed
+        elif passed and not before[question]:
+            new_passes.append(question)
+        elif not passed and before[question]:
+            new_failures.append(question)
+        elif passed:
+            still_passing += 1
+        else:
+            still_failing += 1
+    return Delta(
+        previous_date=previous.generated_on,
+        previous_model=previous.model,
+        new_passes=new_passes,
+        new_failures=new_failures,
+        still_passing=still_passing,
+        still_failing=still_failing,
+        added=added,
+        added_passing=added_passing,
+        removed=[question for question in before if question not in now],
+    )
+
+
+def delta_lines(delta: Delta) -> list[str]:
+    """The delta as plain lines for the console. Failures are named, passes are counted."""
+    lines = [
+        f"compared with the run of {delta.previous_date.isoformat()} (model {delta.previous_model})",
+        f"new passes: {len(delta.new_passes)}",
+        f"new failures: {len(delta.new_failures)}",
+    ]
+    lines += [f"  - {_line(question)}" for question in delta.new_failures]
+    lines.append(f"unchanged: {delta.still_passing} still passing, {delta.still_failing} still failing")
+    if delta.added:
+        lines.append(f"new questions: {len(delta.added)} ({delta.added_passing} passing)")
+    if delta.removed:
+        lines.append(f"removed questions: {len(delta.removed)}")
+    return lines
+
+
 # --- the report ----------------------------------------------------------------
 
 
@@ -402,22 +650,21 @@ def _rate(passed: int, of: int) -> str:
     return f"{round(100 * passed / of)}%" if of else "-"
 
 
-def render_report(
-    scores: Sequence[Score],
-    *,
-    generated_on: date,
-    model: str,
-) -> str:
-    """The Markdown report: totals, one row per question, then the worst failures."""
-    totals = summarize(scores)
+def render_report(results: EvalResults, previous: EvalResults | None = None) -> str:
+    """The Markdown report, generated from a run's results.
+
+    It has the totals, the totals per kind, what changed since the previous
+    results (if given), one row per question, and the worst failures.
+    """
+    totals = results.totals
     refused_expected = totals.questions - totals.answerable
     lines = [
         "# Eval report",
         "",
-        f"Run on {generated_on.isoformat()} with model {model}.",
+        f"Run on {results.generated_on.isoformat()} with model {results.model}.",
         "",
         f"{totals.questions} questions ({totals.answerable} answerable, {refused_expected} to refuse). "
-        f"Groundedness threshold: {GROUNDEDNESS_THRESHOLD:.2f}. Maximum distance: {MAX_DISTANCE}.",
+        f"Groundedness threshold: {results.groundedness_threshold:.2f}. Maximum distance: {results.max_distance}.",
         "",
         "## Totals",
         "",
@@ -427,56 +674,94 @@ def render_report(
         f"| {_rate(totals.refusal_passed, totals.questions)} |",
         f"| Citation correct | {totals.citation_passed} | {totals.answerable} "
         f"| {_rate(totals.citation_passed, totals.answerable)} |",
-        f"| Grounded (overlap >= {GROUNDEDNESS_THRESHOLD:.2f}) | {totals.grounded_passed} "
+        f"| Grounded (overlap >= {results.groundedness_threshold:.2f}) | {totals.grounded_passed} "
         f"| {totals.answerable} | {_rate(totals.grounded_passed, totals.answerable)} |",
         "",
         f"Questions with every check passed: {totals.passed} of {totals.questions}",
         f"Latency: mean {totals.mean_latency:.1f} s, max {totals.max_latency:.1f} s",
         f"Errors (no response): {totals.errors}",
         "",
+        "## By kind",
+        "",
+        "| Kind | Questions | Every check passed | Rate |",
+        "| --- | --- | --- | --- |",
+    ]
+    for kind, kind_totals in results.by_kind.items():
+        lines.append(
+            f"| {kind} | {kind_totals.questions} | {kind_totals.passed} "
+            f"| {_rate(kind_totals.passed, kind_totals.questions)} |",
+        )
+
+    lines += ["", "## Change since the previous results", ""]
+    lines += _delta_section(results, previous)
+
+    lines += [
+        "",
         "## Per question",
         "",
         "| # | Question | Expected | Got | Refusal | Citation | Grounded | Overlap | Latency |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    for number, score in enumerate(scores, start=1):
-        share = "-" if score.overlap is None else f"{score.overlap:.2f}"
+    for number, item in enumerate(results.questions, start=1):
+        share = "-" if item.overlap is None else f"{item.overlap:.2f}"
         lines.append(
-            f"| {number} | {_cell(score.question.question)} | {score.question.expect} | {score.got} "
-            f"| {_mark(score.refusal_ok)} | {_mark(score.citation_ok)} | {_mark(score.grounded_ok)} "
-            f"| {share} | {score.latency_seconds:.1f} s |",
+            f"| {number} | {_cell(item.question)} | {item.expect} | {item.got} "
+            f"| {_mark(item.refusal_ok)} | {_mark(item.citation_ok)} | {_mark(item.grounded_ok)} "
+            f"| {share} | {item.latency_seconds:.1f} s |",
         )
 
     lines += ["", "## Worst failures", ""]
-    lines += _failure_section(scores)
+    lines += _failure_section(results.questions)
     return "\n".join(lines) + "\n"
 
 
-def _failure_section(scores: Sequence[Score]) -> list[str]:
-    failing = [(number, score) for number, score in enumerate(scores, start=1) if not score.passed]
+def _delta_section(results: EvalResults, previous: EvalResults | None) -> list[str]:
+    if previous is None:
+        return ["No previous results to compare against."]
+
+    delta = compute_delta(previous, results)
+    numbers = {item.question: number for number, item in enumerate(results.questions, start=1)}
+    lines = [
+        f"Compared with the run of {delta.previous_date.isoformat()} (model {delta.previous_model}).",
+        "",
+        f"New passes: {len(delta.new_passes)}",
+    ]
+    lines += [f"- #{numbers[question]} {_line(question)}" for question in delta.new_passes]
+    lines += ["", f"New failures: {len(delta.new_failures)}"]
+    lines += [f"- #{numbers[question]} {_line(question)}" for question in delta.new_failures]
+    lines += ["", f"Unchanged: {delta.still_passing} still passing, {delta.still_failing} still failing"]
+    if delta.added:
+        lines += ["", f"New questions: {len(delta.added)} ({delta.added_passing} passing)"]
+    if delta.removed:
+        lines += ["", f"Removed questions: {len(delta.removed)}"]
+        lines += [f"- {_line(question)}" for question in delta.removed]
+    return lines
+
+
+def _failure_section(questions: Sequence[QuestionResult]) -> list[str]:
+    failing = [(number, item) for number, item in enumerate(questions, start=1) if not item.passed]
     if not failing:
         return ["No failing questions."]
 
     # Most failed checks first; among equals, the least grounded answer first.
-    failing.sort(key=lambda item: (-len(item[1].failed), -1 if item[1].overlap is None else item[1].overlap, item[0]))
+    failing.sort(key=lambda entry: (-len(entry[1].failed), -1 if entry[1].overlap is None else entry[1].overlap, entry[0]))
     shown = failing[:WORST_FAILURES_SHOWN]
-    lines = [f"{len(failing)} of {len(scores)} questions failed. Showing the worst {len(shown)}."]
-    for number, score in shown:
-        asked = score.question
-        expected = "refuse" if asked.expect == "refuse" else f"answer, citing {asked.source}"
+    lines = [f"{len(failing)} of {len(questions)} questions failed. Showing the worst {len(shown)}."]
+    for number, item in shown:
+        expected = "refuse" if item.expect == "refuse" else f"answer, citing {item.source}"
         lines += [
             "",
-            f"### {number}. {_line(asked.question)}",
+            f"### {number}. {_line(item.question)}",
             "",
             f"- Expected: {expected}",
-            f"- Got: {score.got}",
-            f"- Cited: {', '.join(score.cited) if score.cited else 'none'}",
-            f"- Failed checks: {', '.join(score.failed)}",
-            f"- Overlap: {'n/a' if score.overlap is None else f'{score.overlap:.2f}'}",
+            f"- Got: {item.got}",
+            f"- Cited: {', '.join(item.cited) if item.cited else 'none'}",
+            f"- Failed checks: {', '.join(item.failed)}",
+            f"- Overlap: {'n/a' if item.overlap is None else f'{item.overlap:.2f}'}",
         ]
-        if score.error is not None:
-            lines.append(f"- Error: {_line(score.error)}")
-        if score.answer is not None:
+        if item.error is not None:
+            lines.append(f"- Error: {_line(item.error)}")
+        if item.answer is not None:
             lines += ["", "Answer:", ""]
-            lines += [f"> {part}" if part else ">" for part in score.answer.splitlines()]
+            lines += [f"> {part}" if part else ">" for part in item.answer.splitlines()]
     return lines

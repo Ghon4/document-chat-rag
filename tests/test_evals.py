@@ -6,9 +6,11 @@ import pytest
 
 from python_ai.ask import MAX_DISTANCE, refusal
 from python_ai.evals import (
-    EXPECTED_ANSWERABLE,
-    EXPECTED_REFUSALS,
+    ANSWER_KINDS,
     GROUNDEDNESS_THRESHOLD,
+    KINDS,
+    MIN_PER_KIND,
+    MIN_QUESTIONS,
     GoldenQuestion,
     GoldenSetError,
     Outcome,
@@ -17,6 +19,7 @@ from python_ai.evals import (
     run_golden,
     score_outcome,
     summarize,
+    summarize_by_kind,
 )
 from python_ai.ingest import read_corpus
 from python_ai.llm import ProviderError, ProviderNotConfigured, ProviderTimeout
@@ -33,8 +36,11 @@ def question(
     expect: str = "answer",
     source: str | None = SOURCE,
     user: str = "public",
+    kind: str | None = None,
 ) -> GoldenQuestion:
-    return GoldenQuestion(question=text, user=user, expect=expect, source=source)  # type: ignore[arg-type]
+    """A golden question. Without a kind, an answerable one is direct, a refused one off-topic."""
+    chosen = kind or ("direct" if expect == "answer" else "off-topic")
+    return GoldenQuestion(question=text, user=user, kind=chosen, expect=expect, source=source)  # type: ignore[arg-type]
 
 
 def answered(answer: str, *chunks: str, source: str = SOURCE) -> AskResponse:
@@ -61,16 +67,24 @@ def outcome(
 # --- the golden set file -------------------------------------------------------
 
 
-def entries(answerable: int = EXPECTED_ANSWERABLE, refusals: int = EXPECTED_REFUSALS) -> list[dict[str, Any]]:
-    answers = [
-        {"question": f"Answerable question {n}?", "user": "public", "expect": "answer", "source": SOURCE}
-        for n in range(answerable)
-    ]
-    refuses = [
-        {"question": f"Off-corpus question {n}?", "user": "public", "expect": "refuse"}
-        for n in range(refusals)
-    ]
-    return answers + refuses
+DEFAULT_COUNTS = {"direct": 20, "multi-part": 12, "near-miss": 12, "off-topic": 9}
+
+
+def entries(counts: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """Golden entries as they appear in the file, a few more than the minimums by default."""
+    items: list[dict[str, Any]] = []
+    for kind, count in (counts or DEFAULT_COUNTS).items():
+        for n in range(count):
+            item: dict[str, Any] = {
+                "question": f"A {kind} question number {n}?",
+                "user": "public",
+                "kind": kind,
+                "expect": "answer" if kind in ANSWER_KINDS else "refuse",
+            }
+            if kind in ANSWER_KINDS:
+                item["source"] = SOURCE
+            items.append(item)
+    return items
 
 
 def write_golden(tmp_path: Path, data: Any) -> Path:
@@ -79,22 +93,32 @@ def write_golden(tmp_path: Path, data: Any) -> Path:
     return path
 
 
-def test_the_set_is_22_answerable_and_9_refused() -> None:
-    assert EXPECTED_ANSWERABLE == 22
-    assert EXPECTED_REFUSALS == 9
+def test_the_minimums_and_the_kinds_are_named_constants() -> None:
+    assert MIN_QUESTIONS == 50
+    assert MIN_PER_KIND == 5
+    assert KINDS == ("direct", "multi-part", "near-miss", "off-topic")
+    assert ANSWER_KINDS == {"direct", "multi-part"}
 
 
-def test_a_valid_file_loads_in_file_order(tmp_path: Path) -> None:
+def test_the_default_test_entries_meet_the_minimums() -> None:
+    assert len(entries()) >= MIN_QUESTIONS
+    assert all(count >= MIN_PER_KIND for count in DEFAULT_COUNTS.values())
+
+
+def test_a_valid_file_loads_in_file_order_with_its_kinds(tmp_path: Path) -> None:
     path = write_golden(tmp_path, {"questions": entries()})
 
     loaded = load_golden_set(path)
 
-    assert len(loaded) == 31
-    assert loaded[0].question == "Answerable question 0?"
+    assert len(loaded) == 53
+    assert loaded[0].question == "A direct question number 0?"
+    assert loaded[0].kind == "direct"
     assert loaded[0].expect == "answer"
     assert loaded[0].source == SOURCE
+    assert loaded[-1].kind == "off-topic"
     assert loaded[-1].expect == "refuse"
     assert loaded[-1].source is None
+    assert [item.kind for item in loaded if item.kind == "multi-part"] == ["multi-part"] * 12
 
 
 @pytest.mark.parametrize(
@@ -106,8 +130,19 @@ def test_a_valid_file_loads_in_file_order(tmp_path: Path) -> None:
         {"questions": entries(), "extra": 1},
         {"questions": [{"question": "No other fields?"}] + entries()[1:]},
         {"questions": [dict(entries()[0], surprise=True)] + entries()[1:]},
+        {"questions": [{k: v for k, v in entries()[0].items() if k != "kind"}] + entries()[1:]},
+        {"questions": [dict(entries()[0], kind="tricky")] + entries()[1:]},
     ],
-    ids=["a bare list", "wrong key", "questions not a list", "extra top-level key", "missing fields", "unknown field"],
+    ids=[
+        "a bare list",
+        "wrong key",
+        "questions not a list",
+        "extra top-level key",
+        "missing fields",
+        "unknown field",
+        "missing kind",
+        "unknown kind",
+    ],
 )
 def test_a_file_with_the_wrong_shape_is_rejected(tmp_path: Path, data: Any) -> None:
     with pytest.raises(GoldenSetError):
@@ -127,15 +162,45 @@ def test_a_missing_file_is_reported_by_name(tmp_path: Path) -> None:
         load_golden_set(tmp_path / "nope.json")
 
 
-@pytest.mark.parametrize(
-    ("answerable", "refusals"),
-    [(21, 9), (22, 8), (23, 8), (0, 0), (22, 10)],
-)
-def test_the_counts_must_match(tmp_path: Path, answerable: int, refusals: int) -> None:
-    path = write_golden(tmp_path, {"questions": entries(answerable, refusals)})
+def test_a_set_below_the_minimum_size_is_rejected(tmp_path: Path) -> None:
+    counts = {"direct": 15, "multi-part": 12, "near-miss": 12, "off-topic": 10}
+    assert sum(counts.values()) == MIN_QUESTIONS - 1
+    path = write_golden(tmp_path, {"questions": entries(counts)})
 
-    with pytest.raises(GoldenSetError, match="22 answerable and 9"):
+    with pytest.raises(GoldenSetError, match="at least 50 questions, found 49"):
         load_golden_set(path)
+
+
+def test_a_set_of_exactly_the_minimum_size_is_accepted(tmp_path: Path) -> None:
+    counts = {"direct": 20, "multi-part": 10, "near-miss": 10, "off-topic": 10}
+
+    assert len(load_golden_set(write_golden(tmp_path, {"questions": entries(counts)}))) == MIN_QUESTIONS
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_needs_a_few_questions(tmp_path: Path, kind: str) -> None:
+    counts = dict(DEFAULT_COUNTS)
+    counts[kind] = MIN_PER_KIND - 1
+    counts["direct" if kind != "direct" else "off-topic"] += 30
+    path = write_golden(tmp_path, {"questions": entries(counts)})
+
+    with pytest.raises(GoldenSetError, match=f"at least {MIN_PER_KIND} {kind} questions, found {MIN_PER_KIND - 1}"):
+        load_golden_set(path)
+
+
+@pytest.mark.parametrize(
+    ("kind", "expect"),
+    [("direct", "refuse"), ("multi-part", "refuse"), ("near-miss", "answer"), ("off-topic", "answer")],
+)
+def test_the_kind_must_agree_with_the_expectation(tmp_path: Path, kind: str, expect: str) -> None:
+    data = entries()
+    data[0]["kind"] = kind
+    data[0]["expect"] = expect
+    if expect == "refuse":
+        del data[0]["source"]
+
+    with pytest.raises(GoldenSetError, match="kind"):
+        load_golden_set(write_golden(tmp_path, {"questions": data}))
 
 
 def test_an_expectation_other_than_answer_or_refuse_is_rejected(tmp_path: Path) -> None:
@@ -184,7 +249,7 @@ def test_a_source_that_is_not_in_the_corpus_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(GoldenSetError, match=SOURCE):
         load_golden_set(path, known_sources={"uv-projects.md"})
-    assert len(load_golden_set(path, known_sources={SOURCE})) == 31
+    assert len(load_golden_set(path, known_sources={SOURCE})) == 53
 
 
 def test_the_committed_golden_set_is_valid_and_cites_real_corpus_files() -> None:
@@ -192,8 +257,58 @@ def test_the_committed_golden_set_is_valid_and_cites_real_corpus_files() -> None
 
     loaded = load_golden_set(ROOT / "evals" / "golden.json", known_sources=known)
 
-    assert len(loaded) == 31
+    assert len(loaded) >= MIN_QUESTIONS
     assert {item.source for item in loaded if item.source} <= known
+
+
+def test_the_committed_golden_set_has_every_kind_and_keeps_the_original_questions() -> None:
+    loaded = load_golden_set(ROOT / "evals" / "golden.json")
+    by_kind = {kind: [item for item in loaded if item.kind == kind] for kind in KINDS}
+
+    assert all(len(items) >= MIN_PER_KIND for items in by_kind.values())
+    assert all(item.expect == "refuse" for item in by_kind["near-miss"] + by_kind["off-topic"])
+    assert all(item.source is not None for item in by_kind["direct"] + by_kind["multi-part"])
+    # The Dec 2 run covered these, so a later run can be compared question by question.
+    texts = [item.question for item in loaded]
+    assert texts[0] == "How do I start a FastAPI app in development mode?"
+    assert (
+        "In FastAPI, how do I declare a request body model and add my own validation rule to one of its fields?"
+        in texts
+    )
+    assert len(texts) - len(set(texts)) == 0
+
+
+# What the near-miss questions ask about. The corpus has none of these, which is
+# what makes refusing them correct even though the words around them match.
+NOT_IN_THE_CORPUS = (
+    "oauth2",
+    "dependency injection",
+    "background task",
+    "file upload",
+    "basesettings",
+    "field serializer",
+    "discriminated union",
+    "monkeypatch",
+    "pytest-cov",
+    "xdist",
+    "uv venv",
+    "python pin",
+)
+
+
+def test_the_topics_the_near_misses_rely_on_are_absent_from_the_corpus() -> None:
+    corpus = " ".join(file.text.lower() for file in read_corpus(ROOT / "corpus"))
+
+    assert [term for term in NOT_IN_THE_CORPUS if term in corpus] == []
+
+
+def test_every_near_miss_is_about_a_covered_tool_but_asks_for_something_the_corpus_lacks() -> None:
+    near_misses = [item for item in load_golden_set(ROOT / "evals" / "golden.json") if item.kind == "near-miss"]
+
+    for item in near_misses:
+        text = item.question.lower()
+        assert any(tool in text for tool in ("fastapi", "pydantic", "pytest", "uv")), item.question
+        assert any(term in text for term in NOT_IN_THE_CORPUS), item.question
 
 
 # --- overlap -------------------------------------------------------------------
@@ -385,6 +500,79 @@ def test_totals_report_mean_and_max_latency_and_errors() -> None:
     assert totals.errors == 1
 
 
+# --- kinds ---------------------------------------------------------------------
+
+
+def test_a_score_carries_the_kind_of_its_question() -> None:
+    score = score_outcome(outcome(question("a?", kind="multi-part"), refusal()))
+
+    assert score.kind == "multi-part"
+
+
+def test_a_near_miss_that_is_refused_passes() -> None:
+    asked = question("How do I use Depends in FastAPI?", "refuse", None, kind="near-miss")
+
+    score = score_outcome(outcome(asked, refusal()))
+
+    assert score.passed is True
+    assert score.citation_ok is None
+    assert score.grounded_ok is None
+
+
+def test_a_near_miss_that_is_answered_from_look_alike_chunks_fails_the_refusal_check() -> None:
+    asked = question("How do I use Depends in FastAPI?", "refuse", None, kind="near-miss")
+    response = answered("Declare a parameter of the model type.", CHUNK, source="fastapi-request-body.md")
+
+    score = score_outcome(outcome(asked, response))
+
+    assert score.refusal_ok is False
+    assert score.failed == ["refusal"]
+    assert score.cited == ["fastapi-request-body.md"]
+
+
+def test_a_multi_part_question_is_scored_like_any_answerable_question() -> None:
+    asked = question("a and b?", kind="multi-part")
+
+    assert score_outcome(outcome(asked, answered("A fixture is a function.", CHUNK))).passed is True
+    refused = score_outcome(outcome(asked, refusal()))
+    assert refused.failed == ["refusal", "citation", "groundedness"]
+
+
+def test_totals_are_split_by_kind_in_the_fixed_order_and_only_for_kinds_that_ran() -> None:
+    scores = [
+        score_outcome(outcome(question("a?", kind="multi-part"), refusal())),
+        score_outcome(outcome(question("b?"), answered("A fixture is a function.", CHUNK))),
+        score_outcome(outcome(question("c?", kind="multi-part"), answered("A fixture is a function.", CHUNK))),
+        score_outcome(outcome(question("d?", "refuse", None, kind="near-miss"), answered("Paris.", CHUNK))),
+    ]
+
+    by_kind = summarize_by_kind(scores)
+
+    assert list(by_kind) == ["direct", "multi-part", "near-miss"]
+    assert (by_kind["direct"].questions, by_kind["direct"].passed) == (1, 1)
+    assert (by_kind["multi-part"].questions, by_kind["multi-part"].passed) == (2, 1)
+    assert (by_kind["near-miss"].questions, by_kind["near-miss"].passed) == (1, 0)
+    assert by_kind["multi-part"].refusal_passed == 1
+    assert by_kind["multi-part"].answerable == 2
+    assert by_kind["near-miss"].answerable == 0
+
+
+def test_the_kind_totals_add_up_to_the_overall_totals() -> None:
+    scores = [
+        score_outcome(outcome(question("a?", kind="multi-part"), refusal())),
+        score_outcome(outcome(question("b?"), answered("A fixture is a function.", CHUNK))),
+        score_outcome(outcome(question("c?", "refuse", None, kind="near-miss"), refusal())),
+        score_outcome(outcome(question("d?", "refuse", None), None, error="boom")),
+    ]
+
+    by_kind = summarize_by_kind(scores)
+    overall = summarize(scores)
+
+    assert sum(item.questions for item in by_kind.values()) == overall.questions
+    assert sum(item.passed for item in by_kind.values()) == overall.passed
+    assert sum(item.errors for item in by_kind.values()) == overall.errors
+
+
 def test_the_distance_threshold_the_eval_exercises_is_the_one_ask_uses() -> None:
     assert MAX_DISTANCE == 0.6
 
@@ -539,3 +727,11 @@ def test_progress_gets_one_line_per_finished_question() -> None:
     assert lines[0].startswith("1/2")
     assert "What is a fixture?" in lines[0]
     assert lines[1].startswith("2/2")
+
+
+def test_the_ci_workflow_does_not_run_the_eval() -> None:
+    # The eval calls the Gemini API and needs a key, so it stays a local command.
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+
+    assert "python_ai.cli" not in workflow
+    assert "LLM_API_KEY" not in workflow

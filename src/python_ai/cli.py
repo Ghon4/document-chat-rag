@@ -4,6 +4,7 @@
     python -m python_ai.cli ingest [--corpus corpus] [--owner public]
     python -m python_ai.cli search "how do fixtures work" [-k 5] [--owner public]
     python -m python_ai.cli eval [--golden evals/golden.json] [--report evals/report.md]
+                                 [--results evals/results.json] [--check]
 
 Settings come from the environment and from a .env file in the current folder.
 """
@@ -11,7 +12,7 @@ Settings come from the environment and from a .env file in the current folder.
 import argparse
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -30,13 +31,24 @@ from python_ai.db import (
 )
 from python_ai.evals import (
     DEFAULT_PAUSE_SECONDS,
+    Delta,
+    EvalResults,
+    GoldenQuestion,
     GoldenSetError,
+    Outcome,
+    ResultsError,
+    build_results,
+    compute_delta,
+    delta_lines,
+    kind_lines,
     load_golden_set,
+    load_results,
     render_report,
     run_golden,
     score_outcome,
     summarize,
     summary_lines,
+    write_results,
 )
 from python_ai.ingest import ingest, read_corpus
 from python_ai.llm import LLMError, ProviderNotConfigured
@@ -49,6 +61,11 @@ from python_ai.store import PgStore
 DEFAULT_CORPUS = "corpus"
 DEFAULT_GOLDEN = "evals/golden.json"
 DEFAULT_REPORT = "evals/report.md"
+DEFAULT_RESULTS = "evals/results.json"
+
+# Runs the questions through the ask path and returns what came back:
+# (questions, seconds to wait between questions) -> one outcome per question.
+EvalRunner = Callable[[Sequence[GoldenQuestion], float], list[Outcome]]
 
 
 def _positive_int(raw: str) -> int:
@@ -111,10 +128,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     eval_parser = commands.add_parser(
         "eval",
-        help="run the golden questions through the ask path and write a scored report",
+        help="run the golden questions through the ask path and write the results and a scored report",
     )
     eval_parser.add_argument("--golden", default=DEFAULT_GOLDEN, help="the golden set file")
     eval_parser.add_argument("--report", default=DEFAULT_REPORT, help="where to write the Markdown report")
+    eval_parser.add_argument(
+        "--results",
+        default=DEFAULT_RESULTS,
+        help=f"the machine-readable results; the previous ones are what a run is compared with (default: {DEFAULT_RESULTS})",
+    )
+    eval_parser.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "write nothing; exit with code 1 if a question that passed in the results file now fails. "
+            "Run without --check to refresh the results"
+        ),
+    )
     eval_parser.add_argument(
         "--corpus",
         default=DEFAULT_CORPUS,
@@ -177,43 +207,110 @@ def _search(env: Mapping[str, str], query: str, k: int, owner: str) -> int:
     return 0
 
 
-def _eval(env: Mapping[str, str], golden: str, report: str, corpus: str, pause: float) -> int:
+def _live_runner(env: Mapping[str, str]) -> EvalRunner:
+    """The run against the real database and model. A missing DATABASE_URL fails here, early."""
     db_settings = load_db_settings(env)
-    known_sources = {file.name for file in read_corpus(Path(corpus))}
-    questions = load_golden_set(Path(golden), known_sources=known_sources)
-    settings = load_settings(env)
-    provider = GeminiProvider(settings)
+    provider = GeminiProvider(load_settings(env))
 
-    with connect(db_settings) as conn:
-        store = PgStore(conn)
+    def run(questions: Sequence[GoldenQuestion], pause: float) -> list[Outcome]:
+        with connect(db_settings) as conn:
+            store = PgStore(conn)
 
-        def retrieve(question: str, user: str, k: int) -> list[Hit]:
-            return search(store, provider.embed, question, k, owner=user)
+            def retrieve(question: str, user: str, k: int) -> list[Hit]:
+                return search(store, provider.embed, question, k, owner=user)
 
-        def ask(question: str, user: str) -> AskResponse:
-            return answer_question(question, user, DEFAULT_K, retrieve=retrieve, provider=provider)
+            def ask(question: str, user: str) -> AskResponse:
+                return answer_question(question, user, DEFAULT_K, retrieve=retrieve, provider=provider)
 
-        outcomes = run_golden(
-            questions,
-            ask,
-            pause_seconds=pause,
-            progress=lambda line: print(line, flush=True),
-        )
+            return run_golden(
+                questions,
+                ask,
+                pause_seconds=pause,
+                progress=lambda line: print(line, flush=True),
+            )
+
+    return run
+
+
+def _previous_results(path: Path, check: bool) -> EvalResults | None:
+    """The results a run is compared with: the file on disk, before this run replaces it.
+
+    A plain run copes with a missing file (there is nothing to compare with) and
+    with a broken one (it is replaced, with a warning). A check cannot: without a
+    baseline it has nothing to check against, so it stops before any model call.
+    """
+    if not path.exists():
+        if check:
+            raise ResultsError(
+                f"There are no results to check against: {path} does not exist. "
+                "Run the eval without --check first and commit the file.",
+            )
+        return None
+    try:
+        return load_results(path)
+    except ResultsError as exc:
+        if check:
+            raise
+        print(f"warning: not comparing with {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def _check(delta: Delta | None, results_path: Path) -> int:
+    """The regression gate: 1 if a question that passed in the previous results fails now."""
+    if delta is None:
+        raise ResultsError(f"There are no results to check against: {results_path} does not exist.")
+    regressions = delta.regressions
+    if regressions:
+        noun = "question" if len(regressions) == 1 else "questions"
+        return _fail(f"regression check failed: {len(regressions)} {noun} that passed in {results_path} now fail.")
+    print(f"regression check passed: nothing that passed in {results_path} fails now")
+    return 0
+
+
+def _eval(env: Mapping[str, str], args: argparse.Namespace, runner: EvalRunner | None) -> int:
+    run = runner if runner is not None else _live_runner(env)
+    known_sources = {file.name for file in read_corpus(Path(args.corpus))}
+    questions = load_golden_set(Path(args.golden), known_sources=known_sources)
+    results_path = Path(args.results)
+    previous = _previous_results(results_path, args.check)
+
+    outcomes = run(questions, args.pause)
 
     scores = [score_outcome(outcome) for outcome in outcomes]
-    text = render_report(scores, generated_on=date.today(), model=settings.model)
-    report_path = Path(report)
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(text, encoding="utf-8")
+    results = build_results(scores, generated_on=date.today(), model=load_settings(env).model)
 
     print()
     for line in summary_lines(summarize(scores)):
         print(line)
-    print(f"report written to {report}")
+    print("every check passed, by kind:")
+    for line in kind_lines(results.by_kind):
+        print(f"  {line}")
+    delta = compute_delta(previous, results) if previous is not None else None
+    if delta is not None:
+        print()
+        for line in delta_lines(delta):
+            print(line)
+
+    if args.check:
+        # The check writes nothing, so a failing run never becomes the new baseline.
+        return _check(delta, results_path)
+
+    write_results(results_path, results)
+    report_path = Path(args.report)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(render_report(results, previous), encoding="utf-8", newline="\n")
+    print(f"results written to {args.results}")
+    print(f"report written to {args.report}")
     return 0
 
 
-def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    env: Mapping[str, str] | None = None,
+    *,
+    runner: EvalRunner | None = None,
+) -> int:
+    """Run one command. A runner replaces the live eval run, so tests need no network."""
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "search" and not args.query.strip():
@@ -234,11 +331,18 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         if args.command == "ingest":
             return _ingest(env, args.corpus, args.owner)
         if args.command == "eval":
-            return _eval(env, args.golden, args.report, args.corpus, args.pause)
+            return _eval(env, args, runner)
         return _search(env, args.query, args.k, args.owner)
     except ProviderNotConfigured:
         return _fail("LLM_API_KEY is not set. Add it to .env.")
-    except (MissingDatabaseUrl, DatabaseUnavailable, LLMError, FileNotFoundError, GoldenSetError) as exc:
+    except (
+        MissingDatabaseUrl,
+        DatabaseUnavailable,
+        LLMError,
+        FileNotFoundError,
+        GoldenSetError,
+        ResultsError,
+    ) as exc:
         return _fail(str(exc))
     except psycopg.errors.UndefinedTable:
         return _fail("The chunks table does not exist. Run the migrate command first.")

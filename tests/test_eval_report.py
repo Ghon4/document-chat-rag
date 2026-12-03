@@ -4,9 +4,12 @@ from python_ai.ask import MAX_DISTANCE, refusal
 from python_ai.evals import (
     GROUNDEDNESS_THRESHOLD,
     WORST_FAILURES_SHOWN,
+    EvalResults,
     GoldenQuestion,
+    Kind,
     Outcome,
     Score,
+    build_results,
     render_report,
     score_outcome,
     summarize,
@@ -21,12 +24,12 @@ GOOD_ANSWER = "A fixture is a function that provides test data."
 CHUNK = "A fixture is a function that provides test data to a test."
 
 
-def ask_for(text: str, source: str = "pytest-fixtures.md") -> GoldenQuestion:
-    return GoldenQuestion(question=text, user="public", expect="answer", source=source)
+def ask_for(text: str, source: str = "pytest-fixtures.md", kind: Kind = "direct") -> GoldenQuestion:
+    return GoldenQuestion(question=text, user="public", kind=kind, expect="answer", source=source)
 
 
-def refuse_for(text: str) -> GoldenQuestion:
-    return GoldenQuestion(question=text, user="public", expect="refuse", source=None)
+def refuse_for(text: str, kind: Kind = "off-topic") -> GoldenQuestion:
+    return GoldenQuestion(question=text, user="public", kind=kind, expect="refuse", source=None)
 
 
 def answered(answer: str, source: str = "pytest-fixtures.md", chunk: str = CHUNK) -> AskResponse:
@@ -41,8 +44,12 @@ def scored(asked: GoldenQuestion, response: AskResponse | None, *, error: str | 
     return score_outcome(Outcome(question=asked, response=response, error=error, latency_seconds=latency))
 
 
-def report_for(scores: list[Score]) -> str:
-    return render_report(scores, generated_on=TODAY, model=MODEL)
+def results_for(scores: list[Score], on: date = TODAY, model: str = MODEL) -> EvalResults:
+    return build_results(scores, generated_on=on, model=model)
+
+
+def report_for(scores: list[Score], previous: EvalResults | None = None) -> str:
+    return render_report(results_for(scores), previous)
 
 
 def mixed_run() -> list[Score]:
@@ -184,3 +191,136 @@ def test_the_console_summary_has_one_line_per_total() -> None:
         "every check passed: 2/5",
         "errors (no response): 0",
     ]
+
+
+# --- by kind -------------------------------------------------------------------
+
+
+def kinds_run() -> list[Score]:
+    return [
+        scored(ask_for("How do fixtures work?"), answered(GOOD_ANSWER)),
+        scored(ask_for("What is autouse?"), refusal()),
+        scored(ask_for("Parametrize and share?", kind="multi-part"), answered(GOOD_ANSWER)),
+        scored(refuse_for("How do I use Depends in FastAPI?", kind="near-miss"), refusal()),
+        scored(refuse_for("How do I use OAuth2 in FastAPI?", kind="near-miss"), answered("Use OAuth2.")),
+        scored(refuse_for("Capital of France?"), refusal()),
+    ]
+
+
+def test_the_report_has_a_table_of_results_per_kind() -> None:
+    report = report_for(kinds_run())
+    section = report.split("## By kind")[1].split("## ")[0]
+
+    assert "| Kind | Questions | Every check passed | Rate |" in section
+    assert "| direct | 2 | 1 | 50% |" in section
+    assert "| multi-part | 1 | 1 | 100% |" in section
+    assert "| near-miss | 2 | 1 | 50% |" in section
+    assert "| off-topic | 1 | 1 | 100% |" in section
+
+
+def test_kinds_are_listed_in_the_fixed_order() -> None:
+    section = report_for(kinds_run()).split("## By kind")[1].split("## ")[0]
+
+    assert section.index("| direct |") < section.index("| multi-part |")
+    assert section.index("| multi-part |") < section.index("| near-miss |")
+    assert section.index("| near-miss |") < section.index("| off-topic |")
+
+
+def test_a_kind_that_did_not_run_has_no_row() -> None:
+    section = report_for(mixed_run()).split("## By kind")[1].split("## ")[0]
+
+    assert "| direct |" in section
+    assert "| off-topic |" in section
+    assert "near-miss" not in section
+    assert "multi-part" not in section
+
+
+def test_the_sections_keep_their_order_with_the_new_ones_between_totals_and_the_table() -> None:
+    report = report_for(kinds_run())
+    order = ["## Totals", "## By kind", "## Change since the previous results", "## Per question", "## Worst failures"]
+
+    positions = [report.index(heading) for heading in order]
+
+    assert positions == sorted(positions)
+
+
+# --- change since the previous results -----------------------------------------
+
+
+def test_without_previous_results_the_report_says_there_is_nothing_to_compare() -> None:
+    section = report_for(mixed_run()).split("## Change since the previous results")[1].split("## ")[0]
+
+    assert "No previous results to compare against." in section
+
+
+def previous_for(scores: list[Score]) -> EvalResults:
+    return results_for(scores, on=date(2026, 12, 1), model="older-model")
+
+
+def test_the_delta_names_new_passes_new_failures_and_what_stayed_the_same() -> None:
+    previous = previous_for(
+        [
+            scored(ask_for("How do fixtures work?"), answered(GOOD_ANSWER)),  # passed, passes again
+            scored(ask_for("What is autouse?"), refusal()),  # failed, now passes
+            scored(ask_for("What are scopes?"), answered(GOOD_ANSWER)),  # passed, now fails
+            scored(refuse_for("Capital of France?"), answered("Paris.")),  # failed, still fails
+        ],
+    )
+    current = [
+        scored(ask_for("How do fixtures work?"), answered(GOOD_ANSWER)),
+        scored(ask_for("What is autouse?"), answered(GOOD_ANSWER)),
+        scored(ask_for("What are scopes?"), refusal()),
+        scored(refuse_for("Capital of France?"), answered("Paris.")),
+    ]
+
+    section = report_for(current, previous).split("## Change since the previous results")[1].split("## ")[0]
+
+    assert "Compared with the run of 2026-12-01 (model older-model)." in section
+    assert "New passes: 1\n- #2 What is autouse?" in section
+    assert "New failures: 1\n- #3 What are scopes?" in section
+    assert "Unchanged: 1 still passing, 1 still failing" in section
+    assert "New questions" not in section
+    assert "Removed questions" not in section
+
+
+def test_questions_added_or_removed_since_the_previous_run_are_counted_separately() -> None:
+    previous = previous_for(
+        [
+            scored(ask_for("How do fixtures work?"), answered(GOOD_ANSWER)),
+            scored(ask_for("A question that was dropped?"), answered(GOOD_ANSWER)),
+        ],
+    )
+    current = [
+        scored(ask_for("How do fixtures work?"), answered(GOOD_ANSWER)),
+        scored(ask_for("A new passing question?"), answered(GOOD_ANSWER)),
+        scored(ask_for("A new failing question?"), refusal()),
+    ]
+
+    section = report_for(current, previous).split("## Change since the previous results")[1].split("## ")[0]
+
+    assert "New questions: 2 (1 passing)" in section
+    assert "Removed questions: 1\n- A question that was dropped?" in section
+    assert "New failures: 0" in section
+
+
+def test_a_run_identical_to_the_previous_one_shows_no_change() -> None:
+    scores = kinds_run()
+
+    section = report_for(scores, results_for(scores)).split("## Change since the previous results")[1].split("## ")[0]
+
+    assert "New passes: 0" in section
+    assert "New failures: 0" in section
+    assert "Unchanged: 4 still passing, 2 still failing" in section
+
+
+def test_the_report_with_a_delta_is_the_same_text_every_time() -> None:
+    previous = previous_for(mixed_run())
+
+    assert report_for(kinds_run(), previous) == report_for(kinds_run(), previous)
+
+
+def test_the_report_is_generated_from_the_results_not_from_the_scores() -> None:
+    results = results_for(kinds_run())
+    reloaded = EvalResults.model_validate_json(results.model_dump_json())
+
+    assert render_report(reloaded, None) == render_report(results, None)
