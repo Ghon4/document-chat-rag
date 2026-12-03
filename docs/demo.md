@@ -23,14 +23,14 @@ One take, no editing. The flow is: ask a question, show the citations, ask somet
 | --- | --- | --- |
 | 0:00 | Start on the Ask tab. | "This is a chat app that answers only from my documents." |
 | 0:05 | Paste the FastAPI docs question and send. Wait for the loading state to turn into an answer. | "I ask something the documents cover." |
-| 0:15 | Point at the answer. | "It answers in plain language." |
-| 0:20 | Tap a citation so the source chunk opens. Read the file name, `fastapi-first-steps.md`. | "Every answer carries citations. This one is the exact chunk it was built from, with the file name." |
-| 0:30 | Go back, paste the uv dependency question and send. Wait for the answer. | "Another question, from a different file." |
-| 0:42 | Point at that answer and its citation, `uv-projects.md`. | "Same thing again: an answer, and the file it came from." |
-| 0:50 | Paste the off-corpus question and send. | "Now something the documents do not cover." |
-| 0:58 | Show the refusal card. | "It refuses instead of guessing: it says the documents do not cover it and shows no sources." |
-| 1:05 | Open the Documents tab. | "These are the files stored for this user, with their chunk counts. Each user only sees their own." |
-| 1:15 | Stop on the list. | "Backend is FastAPI with pgvector on Neon; the repo has the README and an eval report." |
+| 0:11 | Point at the answer. | "It answers in plain language." |
+| 0:15 | Tap a citation so the source chunk opens. Read the file name, `fastapi-first-steps.md`. | "Every answer carries citations. This one is the exact chunk it was built from, with the file name." |
+| 0:21 | Go back, paste the uv dependency question and send. Wait for the answer. | "Another question, from a different file." |
+| 0:29 | Point at that answer and its citation, `uv-projects.md`. | "Same thing again: an answer, and the file it came from." |
+| 0:36 | Paste the off-corpus question and send. | "Now something the documents do not cover." |
+| 0:45 | Show the refusal card. | "It refuses instead of guessing: it says the documents do not cover it and shows no sources." |
+| 0:51 | Open the Documents tab. | "These are the files stored for this user, with their chunk counts. Each user only sees their own." |
+| 0:52 | Stop on the list. | "Backend is FastAPI with pgvector on Neon; the repo has the README and an eval report." |
 
 ## If something goes wrong
 
