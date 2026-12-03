@@ -5,12 +5,14 @@ from typing import Any
 
 import pytest
 
+from fakes import FakeProvider
 from python_ai.ask import refusal
-from python_ai.cli import build_parser, main
+from python_ai.cli import build_ask, build_parser, main
 from python_ai.db import DEFAULT_OWNER
 from python_ai.evals import GoldenQuestion, Outcome, load_results
 from python_ai.llm import ProviderNotConfigured
 from python_ai.schemas import AskResponse, Citation
+from python_ai.search import Hit
 
 
 @pytest.mark.parametrize(
@@ -369,3 +371,133 @@ def test_a_bad_golden_set_stops_a_check_before_any_model_call(setup: EvalSetup, 
 
     assert "at least 50 questions" in capsys.readouterr().err
     assert setup.calls == []
+
+
+# --- eval: --only and --show-chunks --------------------------------------------
+
+SIXTH_MULTI_PART = "A multi-part question number 5?"  # number 26 in the fake golden set
+NINTH_MULTI_PART = "A multi-part question number 8?"  # number 29
+
+
+class RecordingRunner:
+    """A runner that remembers which questions it was given."""
+
+    def __init__(self, setup: EvalSetup) -> None:
+        self.setup = setup
+        self.asked: list[str] = []
+
+    def __call__(self, questions: Sequence[GoldenQuestion], pause: float) -> list[Outcome]:
+        self.asked += [item.question for item in questions]
+        return self.setup.runner()(questions, pause)
+
+
+def test_eval_has_an_only_filter_and_a_show_chunks_flag_that_are_off_by_default() -> None:
+    parser = build_parser()
+
+    assert parser.parse_args(["eval"]).only is None
+    assert parser.parse_args(["eval"]).show_chunks is False
+    assert parser.parse_args(["eval", "--only", "26,29"]).only == [26, 29]
+    assert parser.parse_args(["eval", "--only", " 3 , 1 "]).only == [3, 1]
+    assert parser.parse_args(["eval", "--show-chunks"]).show_chunks is True
+
+
+@pytest.mark.parametrize("raw", ["", "0", "-3", "a", "1,,2", "1,x", "2.5"])
+def test_a_malformed_only_list_is_a_usage_error(raw: str) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["eval", "--only", raw], env={})
+
+    assert caught.value.code == 2
+
+
+def test_only_cannot_be_combined_with_check() -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["eval", "--only", "1", "--check"], env={})
+
+    assert caught.value.code == 2
+
+
+def test_only_runs_just_the_named_questions_in_golden_order(setup: EvalSetup) -> None:
+    runner = RecordingRunner(setup)
+
+    assert main(setup.argv("--only", "29,26,29"), env=setup.env, runner=runner) == 0
+
+    assert runner.asked == [SIXTH_MULTI_PART, NINTH_MULTI_PART]
+
+
+def test_only_writes_nothing_even_when_results_already_exist(setup: EvalSetup) -> None:
+    setup.run()
+    results_before = setup.results.read_text(encoding="utf-8")
+    setup.report.unlink()
+
+    assert setup.run("--only", "1,2", wrong={FIRST}) == 0
+
+    assert setup.results.read_text(encoding="utf-8") == results_before
+    assert not setup.report.exists()
+
+
+def test_only_does_not_need_or_read_the_results_file(setup: EvalSetup, capsys: pytest.CaptureFixture[str]) -> None:
+    setup.results.parent.mkdir(parents=True)
+    setup.results.write_text("{ not json", encoding="utf-8")
+
+    assert setup.run("--only", "1") == 0
+
+    assert capsys.readouterr().err == ""
+    assert setup.results.read_text(encoding="utf-8") == "{ not json"
+
+
+def test_only_prints_the_totals_of_the_subset_and_no_comparison(
+    setup: EvalSetup,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    setup.run()
+    capsys.readouterr()
+
+    assert setup.run("--only", "1,26", wrong={SIXTH_MULTI_PART}) == 0
+
+    out = capsys.readouterr().out
+    assert "every check passed: 1/2" in out
+    assert "refusal correct: 1/2" in out
+    assert "direct: 1/1" in out
+    assert "multi-part: 0/1" in out
+    assert "compared with" not in out
+    assert "results written" not in out
+
+
+def test_an_only_number_outside_the_golden_set_stops_before_any_model_call(
+    setup: EvalSetup,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert setup.run("--only", "26,54") == 1
+
+    err = capsys.readouterr().err
+    assert "54" in err
+    assert "1 to 53" in err
+    assert "Traceback" not in err
+    assert setup.calls == []
+
+
+def test_the_asker_shows_the_retrieval_only_when_asked_to() -> None:
+    hit = Hit("fastapi-request-body.md", 2, "# Request body\n\nDeclare a model.", 0.2)
+
+    def retrieve(question: str, user: str, k: int) -> list[Hit]:
+        return [hit]
+
+    shown: list[str] = []
+    quiet: list[str] = []
+    build_ask(retrieve, FakeProvider("A model."), show_chunks=True, emit=shown.append)("What is a body?", "public")
+    build_ask(retrieve, FakeProvider("A model."), show_chunks=False, emit=quiet.append)("What is a body?", "public")
+
+    assert any("What is a body?" in line for line in shown)
+    assert any("fastapi-request-body.md#2" in line for line in shown)
+    assert quiet == []
+
+
+def test_the_asker_shows_the_retrieval_of_a_refused_question_too() -> None:
+    far = Hit("uv-projects.md", 1, "uv init creates a new project.", 0.9)
+    shown: list[str] = []
+    ask = build_ask(lambda q, u, k: [far], FakeProvider("unused"), show_chunks=True, emit=shown.append)
+
+    response = ask("What is a body?", "public")
+
+    assert response.grounded is False
+    assert any("uv-projects.md#1" in line and "not sent" in line for line in shown)

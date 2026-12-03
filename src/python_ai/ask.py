@@ -9,6 +9,8 @@ things is also searched once per part, so every part finds its own chunks.
 
 import logging
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from python_ai.llm import LLMProvider, validate_reply
 from python_ai.retrieval import Retriever
@@ -74,26 +76,51 @@ def split_question(question: str) -> list[str]:
     return parts
 
 
-def _retrieve(question: str, user: str, k: int, retrieve: Retriever) -> list[Hit]:
+@dataclass(frozen=True)
+class Search:
+    """One search that was run: what it was called, the text searched, what it found."""
+
+    label: str  # "whole question", "part 1", "part 2", ...
+    text: str
+    hits: list[Hit]
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    """Everything retrieval did for one question, so a run can show where each chunk came from."""
+
+    parts: list[str]  # what split_question returned; one item when the question was not split
+    searches: list[Search]
+    hits: list[Hit]  # the searches merged, closest first
+
+
+OnRetrieval = Callable[[Retrieval], None]
+
+
+def retrieve_chunks(question: str, user: str, k: int, retrieve: Retriever) -> Retrieval:
     """The chunks for the whole question, plus the best chunks of each of its parts.
 
     A chunk found more than once is kept once, with its closest distance. The
-    result is closest first, like a single search.
+    merged chunks are closest first, like a single search.
     """
     parts = split_question(question)
-    hits = retrieve(question, user, k)
+    whole = Search("whole question", question, retrieve(question, user, k))
     if len(parts) < 2:
-        return hits
+        return Retrieval(parts, [whole], whole.hits)
 
+    searches = [whole] + [
+        Search(f"part {number}", part, retrieve(part, user, min(k, PART_K)))
+        for number, part in enumerate(parts, start=1)
+    ]
     best: dict[tuple[str, int], Hit] = {}
-    searches = [hits] + [retrieve(part, user, min(k, PART_K)) for part in parts]
-    for found in searches:
-        for hit in found:
+    for search in searches:
+        for hit in search.hits:
             key = (hit.source, hit.chunk_index)
             if key not in best or hit.distance < best[key].distance:
                 best[key] = hit
+
     logger.info("ask split into %d parts, %d chunks", len(parts), len(best))
-    return sorted(best.values(), key=lambda hit: hit.distance)
+    return Retrieval(parts, searches, sorted(best.values(), key=lambda hit: hit.distance))
 
 
 def refusal() -> AskResponse:
@@ -109,7 +136,11 @@ def build_prompt(question: str, hits: list[Hit]) -> str:
     return (
         "Answer using only the excerpts below. Do not use outside knowledge. "
         "Write the answer in plain language.\n"
-        f"If the excerpts do not contain the answer, reply with exactly this sentence "
+        "A question can have several parts, and the facts for them can be in different excerpts. "
+        "Combine facts from different excerpts in one answer, and give the "
+        "file name of each excerpt you used in parentheses next to the fact it supports.\n"
+        "If the excerpts, taken together, do not contain what is needed to answer "
+        "every part of the question, reply with exactly this sentence "
         f"and nothing else: {REFUSAL}\n"
         "\n"
         f"Excerpts:\n\n{excerpts}\n"
@@ -125,9 +156,17 @@ def answer_question(
     *,
     retrieve: Retriever,
     provider: LLMProvider,
+    on_retrieval: OnRetrieval | None = None,
 ) -> AskResponse:
-    """Retrieve the user's chunks, refuse if none are close, else answer from them."""
-    hits = _retrieve(question, user, k, retrieve)
+    """Retrieve the user's chunks, refuse if none are close, else answer from them.
+
+    on_retrieval, if given, is called with what retrieval found before the
+    distance check and the model call, so a caller can look at it either way.
+    """
+    retrieval = retrieve_chunks(question, user, k, retrieve)
+    if on_retrieval is not None:
+        on_retrieval(retrieval)
+    hits = retrieval.hits
     close = [hit for hit in hits if hit.distance <= MAX_DISTANCE]
     if not close:
         best = min((hit.distance for hit in hits), default=None)

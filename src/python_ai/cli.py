@@ -5,6 +5,7 @@
     python -m python_ai.cli search "how do fixtures work" [-k 5] [--owner public]
     python -m python_ai.cli eval [--golden evals/golden.json] [--report evals/report.md]
                                  [--results evals/results.json] [--check]
+                                 [--only 26,29] [--show-chunks]
 
 Settings come from the environment and from a .env file in the current folder.
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import psycopg.errors
 
-from python_ai.ask import answer_question
+from python_ai.ask import Retrieval, answer_question
 from python_ai.db import (
     DEFAULT_OWNER,
     DatabaseUnavailable,
@@ -46,13 +47,16 @@ from python_ai.evals import (
     render_report,
     run_golden,
     score_outcome,
+    retrieval_lines,
     summarize,
+    summarize_by_kind,
     summary_lines,
     write_results,
 )
 from python_ai.ingest import ingest, read_corpus
-from python_ai.llm import LLMError, ProviderNotConfigured
+from python_ai.llm import LLMError, LLMProvider, ProviderNotConfigured
 from python_ai.providers.gemini import EMBED_PAUSE_SECONDS, GeminiProvider
+from python_ai.retrieval import Retriever
 from python_ai.schemas import AskResponse
 from python_ai.search import DEFAULT_K, Hit, format_hit, search
 from python_ai.settings import load_env_file, load_settings
@@ -86,6 +90,20 @@ def _non_negative_seconds(raw: str) -> float:
     if not value >= 0:
         raise argparse.ArgumentTypeError("must not be negative")
     return value
+
+
+def _question_numbers(raw: str) -> list[int]:
+    """A comma-separated list of question numbers, as written: "26,29"."""
+    numbers: list[int] = []
+    for piece in raw.split(","):
+        try:
+            number = int(piece)
+        except ValueError:
+            raise argparse.ArgumentTypeError("must be question numbers separated by commas, like 26,29") from None
+        if number < 1:
+            raise argparse.ArgumentTypeError("question numbers start at 1")
+        numbers.append(number)
+    return numbers
 
 
 def _owner(raw: str) -> str:
@@ -144,6 +162,19 @@ def build_parser() -> argparse.ArgumentParser:
             "write nothing; exit with code 1 if a question that passed in the results file now fails. "
             "Run without --check to refresh the results"
         ),
+    )
+    eval_parser.add_argument(
+        "--only",
+        type=_question_numbers,
+        help=(
+            "run only these questions, by their number in the golden set (like 26,29); "
+            "writes nothing and does not compare with the results file"
+        ),
+    )
+    eval_parser.add_argument(
+        "--show-chunks",
+        action="store_true",
+        help="for each question, print the parts it was split into and every chunk retrieved, with its source and distance",
     )
     eval_parser.add_argument(
         "--corpus",
@@ -207,7 +238,33 @@ def _search(env: Mapping[str, str], query: str, k: int, owner: str) -> int:
     return 0
 
 
-def _live_runner(env: Mapping[str, str]) -> EvalRunner:
+def build_ask(
+    retrieve: Retriever,
+    provider: LLMProvider,
+    *,
+    show_chunks: bool,
+    emit: Callable[[str], None] = lambda line: print(line, flush=True),
+) -> Callable[[str, str], AskResponse]:
+    """The ask path for the eval run. With show_chunks, what was retrieved is printed first."""
+
+    def ask(question: str, user: str) -> AskResponse:
+        def show(retrieval: Retrieval) -> None:
+            for line in retrieval_lines(question, retrieval):
+                emit(line)
+
+        return answer_question(
+            question,
+            user,
+            DEFAULT_K,
+            retrieve=retrieve,
+            provider=provider,
+            on_retrieval=show if show_chunks else None,
+        )
+
+    return ask
+
+
+def _live_runner(env: Mapping[str, str], show_chunks: bool) -> EvalRunner:
     """The run against the real database and model. A missing DATABASE_URL fails here, early."""
     db_settings = load_db_settings(env)
     provider = GeminiProvider(load_settings(env))
@@ -219,8 +276,7 @@ def _live_runner(env: Mapping[str, str]) -> EvalRunner:
             def retrieve(question: str, user: str, k: int) -> list[Hit]:
                 return search(store, provider.embed, question, k, owner=user)
 
-            def ask(question: str, user: str) -> AskResponse:
-                return answer_question(question, user, DEFAULT_K, retrieve=retrieve, provider=provider)
+            ask = build_ask(retrieve, provider, show_chunks=show_chunks)
 
             return run_golden(
                 questions,
@@ -267,10 +323,31 @@ def _check(delta: Delta | None, results_path: Path) -> int:
     return 0
 
 
+def _eval_only(run: EvalRunner, questions: Sequence[GoldenQuestion], numbers: Sequence[int], pause: float) -> int:
+    """A cheap debugging run of some questions: the totals of just those, and nothing written."""
+    missing = [number for number in sorted(set(numbers)) if number > len(questions)]
+    if missing:
+        listed = ", ".join(str(number) for number in missing)
+        raise GoldenSetError(f"--only: question {listed} is not in the golden set, which has questions 1 to {len(questions)}.")
+    chosen = [questions[number - 1] for number in sorted(set(numbers))]
+
+    scores = [score_outcome(outcome) for outcome in run(chosen, pause)]
+
+    print()
+    for line in summary_lines(summarize(scores)):
+        print(line)
+    print("every check passed, by kind:")
+    for line in kind_lines(summarize_by_kind(scores)):
+        print(f"  {line}")
+    return 0
+
+
 def _eval(env: Mapping[str, str], args: argparse.Namespace, runner: EvalRunner | None) -> int:
-    run = runner if runner is not None else _live_runner(env)
+    run = runner if runner is not None else _live_runner(env, args.show_chunks)
     known_sources = {file.name for file in read_corpus(Path(args.corpus))}
     questions = load_golden_set(Path(args.golden), known_sources=known_sources)
+    if args.only is not None:
+        return _eval_only(run, questions, args.only, args.pause)
     results_path = Path(args.results)
     previous = _previous_results(results_path, args.check)
 
@@ -315,6 +392,8 @@ def main(
     args = parser.parse_args(argv)
     if args.command == "search" and not args.query.strip():
         parser.error("the query is empty")
+    if args.command == "eval" and args.only is not None and args.check:
+        parser.error("--only runs part of the golden set, so it cannot be combined with --check")
 
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

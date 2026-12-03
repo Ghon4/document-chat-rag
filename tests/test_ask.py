@@ -12,8 +12,10 @@ from python_ai.ask import (
     MIN_PART_WORDS,
     PART_K,
     REFUSAL,
+    Retrieval,
     answer_question,
     build_prompt,
+    retrieve_chunks,
     split_question,
 )
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
@@ -136,6 +138,22 @@ def test_the_prompt_tells_the_model_to_answer_only_from_the_chunks() -> None:
     assert "Do not use outside knowledge." in prompt
     assert "plain language" in prompt
     assert REFUSAL in prompt
+
+
+def test_the_prompt_lets_facts_from_different_excerpts_be_combined_and_names_the_files() -> None:
+    prompt = build_prompt("What is a fixture?", [CLOSE])
+
+    assert "different excerpts" in prompt
+    assert "Combine" in prompt
+    assert "file name of each excerpt you used" in prompt
+
+
+def test_the_prompt_still_refuses_unless_the_excerpts_cover_every_part_of_the_question() -> None:
+    prompt = build_prompt("What is a fixture?", [CLOSE])
+
+    assert "every part of the question" in prompt
+    assert f"reply with exactly this sentence and nothing else: {REFUSAL}" in prompt
+    assert "Do not use outside knowledge." in prompt
 
 
 def test_the_excerpts_come_before_the_question() -> None:
@@ -540,3 +558,64 @@ def test_a_failure_while_searching_a_part_is_not_swallowed() -> None:
 
     with pytest.raises(ProviderTimeout):
         answer_question(BODY_MODEL, "alice", 5, retrieve=retrieve, provider=FakeProvider("ok"))
+
+
+# --- seeing what was retrieved -------------------------------------------------
+
+
+def test_the_retrieval_records_each_search_with_its_label_and_the_merged_chunks() -> None:
+    closer = Hit(BODY_CHUNK.source, BODY_CHUNK.chunk_index, BODY_CHUNK.content, 0.2)
+    retriever = ByQuery({BODY_MODEL: [BODY_CHUNK, OTHER_CHUNK], BODY_PART: [closer], RULE_PART: [RULE_CHUNK]})
+
+    found = retrieve_chunks(BODY_MODEL, "alice", 5, retriever)
+
+    assert found.parts == [BODY_PART, RULE_PART]
+    assert [(s.label, s.text, s.hits) for s in found.searches] == [
+        ("whole question", BODY_MODEL, [BODY_CHUNK, OTHER_CHUNK]),
+        ("part 1", BODY_PART, [closer]),
+        ("part 2", RULE_PART, [RULE_CHUNK]),
+    ]
+    assert found.hits == [closer, RULE_CHUNK, OTHER_CHUNK]
+
+
+def test_a_question_that_is_not_split_has_one_search_and_no_parts() -> None:
+    retriever = ByQuery({"What is a fixture?": [CLOSE]})
+
+    found = retrieve_chunks("What is a fixture?", "alice", 5, retriever)
+
+    assert found.parts == ["What is a fixture"]
+    assert [s.label for s in found.searches] == ["whole question"]
+    assert found.hits == [CLOSE]
+
+
+def test_the_retrieval_is_reported_to_the_caller_even_when_the_question_is_refused() -> None:
+    seen: list[Retrieval] = []
+    retriever = ByQuery({BODY_MODEL: [FAR]})
+
+    response = answer_question(
+        BODY_MODEL, "alice", 5, retrieve=retriever, provider=FakeProvider("unused"), on_retrieval=seen.append
+    )
+
+    assert response.grounded is False
+    assert len(seen) == 1
+    assert seen[0].hits == [FAR]
+
+
+def test_the_retrieval_is_reported_before_the_model_is_called() -> None:
+    order: list[str] = []
+
+    class Recording(FakeProvider):
+        def complete(self, message: str) -> str:
+            order.append("model")
+            return super().complete(message)
+
+    answer_question(
+        BODY_MODEL,
+        "alice",
+        5,
+        retrieve=ByQuery({BODY_MODEL: [BODY_CHUNK]}),
+        provider=Recording("ok"),
+        on_retrieval=lambda found: order.append("retrieval"),
+    )
+
+    assert order == ["retrieval", "model"]

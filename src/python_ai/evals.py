@@ -30,7 +30,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
-from python_ai.ask import MAX_DISTANCE
+from python_ai.ask import MAX_DISTANCE, Retrieval
 from python_ai.llm import LLMError, ProviderNotConfigured
 from python_ai.schemas import AskResponse
 
@@ -365,6 +365,61 @@ def summary_lines(totals: Totals) -> list[str]:
 def kind_lines(by_kind: dict[Kind, Totals]) -> list[str]:
     """One console line per kind: questions that passed every check, over its questions."""
     return [f"{kind}: {totals.passed}/{totals.questions}" for kind, totals in by_kind.items()]
+
+
+# --- showing what was retrieved --------------------------------------------------
+
+HEADING_CHARS = 80
+
+# "# Title" to "###### Title". A code comment such as "#> hello" is not one.
+_MARKDOWN_HEADING = re.compile(r"#{1,6}\s")
+
+
+def chunk_heading(content: str) -> str:
+    """A short label for a chunk: its first Markdown heading, else its first line.
+
+    Chunks are cut on paragraph breaks, so a chunk may start in the middle of a
+    section and only have its heading further down, or have none at all.
+    """
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    heading = next((line for line in lines if _MARKDOWN_HEADING.match(line)), lines[0] if lines else "")
+    heading = _line(heading)
+    if len(heading) > HEADING_CHARS:
+        heading = heading[: HEADING_CHARS - 3].rstrip() + "..."
+    return heading
+
+
+def retrieval_lines(question: str, retrieval: Retrieval) -> list[str]:
+    """What retrieval found for one question, as plain lines for the console.
+
+    The question, the parts it was split into, then every merged chunk, closest
+    first: distance, source#chunk, heading, and the searches that found it.
+    A chunk further than MAX_DISTANCE is marked, because it never reaches the model.
+    """
+    lines = [f"question: {_line(question)}"]
+    if len(retrieval.parts) < 2:
+        lines.append("  not split")
+    else:
+        lines.append(f"  split into {len(retrieval.parts)} parts:")
+        lines += [f"    part {number}: {_line(part)}" for number, part in enumerate(retrieval.parts, start=1)]
+
+    sent = sum(1 for hit in retrieval.hits if hit.distance <= MAX_DISTANCE)
+    if not retrieval.hits:
+        lines.append("  no chunks retrieved")
+        return lines
+    lines.append(f"  {len(retrieval.hits)} chunks retrieved, {sent} sent to the model:")
+    for hit in retrieval.hits:
+        found_by = [
+            search.label
+            for search in retrieval.searches
+            if any((other.source, other.chunk_index) == (hit.source, hit.chunk_index) for other in search.hits)
+        ]
+        note = "" if hit.distance <= MAX_DISTANCE else "  (further than the limit, not sent)"
+        lines.append(
+            f"    {hit.distance:.4f}  {hit.source}#{hit.chunk_index}  {chunk_heading(hit.content)}"
+            f"  <- {', '.join(found_by)}{note}",
+        )
+    return lines
 
 
 # --- running -------------------------------------------------------------------
