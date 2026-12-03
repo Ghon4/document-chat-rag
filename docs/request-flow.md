@@ -19,9 +19,9 @@ The Chat screen streams. `POST /chat` is the same call without streaming.
 1. `AskScreen` calls `ChatApi.ask` (`client/lib/ask_screen.dart`) with the question and the user name.
 2. That posts `{"question", "user", "k"}` to `POST /ask`. `k` is optional.
 3. FastAPI routes it to `ask()` in `main.py`. `AskRequest` rejects a blank question or user, and a `k` outside 1 to 20. A bad body returns 422.
-4. `answer_question` (`src/python_ai/ask.py`) embeds the question and fetches that user's closest chunks. Chunks farther than `MAX_DISTANCE` (0.6) are dropped.
+4. `answer_question` (`src/python_ai/ask.py`) embeds the question and fetches that user's closest chunks. A compound question is also searched once per part, and the closest chunks of every part are merged in. Chunks farther than `MAX_DISTANCE` (0.6) are dropped.
 5. If none are left, it returns `I do not have that in the ingested documents.` with `grounded: false` and an empty `sources` list, and the chat model is not called.
-6. Otherwise the close chunks and the question go to the model. The reply is validated and returned with those chunks as `sources` and `grounded: true`. If the model itself answers with the refusal sentence, the response is the refusal instead.
+6. Otherwise the close chunks and the question go to the model. It may combine facts from different excerpts, naming the file of each, and it refuses unless the excerpts together cover every part. The reply is validated and returned with those chunks as `sources` and `grounded: true`. If the model itself answers with the refusal sentence, the response is the refusal instead.
 7. A refusal is a normal response, not an error. The screen shows it on its own card. There is no automatic retry; the screen offers one.
 
 ## Approvals

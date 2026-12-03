@@ -27,7 +27,7 @@ On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed
 | rejected | Refused in the app, nothing sent |
 | refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
 
-The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 966 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
+The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1099 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
 
 ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
 
@@ -41,7 +41,7 @@ The same limits are exercised automatically by the injection suite in docs/injec
 
 ## Overview
 
-A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask and Documents screens.
+A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask, Documents and Actions screens.
 
 ## What it does
 
@@ -302,7 +302,7 @@ From the server logs of a 25-question eval run (one `/ask` is one embed call and
 | Embedding call (`embed ok`) | about 0.5 s | about 0.7 s | 0.8 s |
 | Chat call (`llm call ok`) | about 0.9 s | about 1.3 s | 1.4 s |
 
-End to end, the 31-question eval run of 2 Dec averaged 2.0 s per question (max 2.5 s), which includes the database query; the latency line of `evals/report.md` has the figure for the latest run. A multi-part question adds one embedding call per part. Those runs were against a warm database.
+End to end, the 53-question eval run of 3 Dec averaged 4.1 s per question (max 18.4 s), which includes the database query; the latency line of `evals/report.md` has the figure for the latest run. A multi-part question adds one embedding call per part. Those runs were against a warm database.
 
 ### Known limits
 
