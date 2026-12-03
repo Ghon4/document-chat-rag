@@ -16,6 +16,29 @@ A document-grounded chat app: a FastAPI and pgvector backend that answers only f
 
 The full 43-second screen recording is linked from the [Releases page](https://github.com/Ghon4/python-ai/releases).
 
+### Proof it ran
+
+On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed into the app became a proposal, one tap on Approve sent exactly one request, and issue #1 appeared in this repository. Approving the same proposal again returned the stored result and created no duplicate. The audit log recorded one row per decision:
+
+| Decision | What it means |
+| --- | --- |
+| proposed | The draft passed the allow-check and waited for a person |
+| executed | Approved, one request sent, issue #1 created |
+| rejected | Refused in the app, nothing sent |
+| refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
+
+The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 966 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
+
+![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
+
+![Actions tab after the approved proposal was executed](docs/demo/03b-actions-tab-executed.png)
+
+![Browser showing GitHub issue #1 created by the agent](docs/demo/04-github-issue-browser.png)
+
+![Actions tab after the proposal was rejected](docs/demo/06b-actions-tab-rejected.png)
+
+![Refusal card for an out-of-bounds goal](docs/demo/07-out-of-bounds-refusal.png)
+
 ## Overview
 
 A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask and Documents screens.
