@@ -10,6 +10,7 @@ import '../../../support/fake_api.dart';
 
 void main() {
   late Completer<List<AgentProposal>> pending;
+  late Completer<AgentProposal> pendingPropose;
   late Completer<AgentProposal> pendingApprove;
   late FakeApi api;
 
@@ -17,9 +18,11 @@ void main() {
   // test's fake-async zone would not run the screen's continuation.
   Future<void> pumpScreen(WidgetTester tester) async {
     pending = Completer<List<AgentProposal>>();
+    pendingPropose = Completer<AgentProposal>();
     pendingApprove = Completer<AgentProposal>();
     api = FakeApi(
       onProposals: (user) => pending.future,
+      onPropose: (goal, user) => pendingPropose.future,
       onApprove: (id, user) => pendingApprove.future,
     );
     await tester.pumpWidget(
@@ -120,5 +123,106 @@ void main() {
 
     expect(find.text('Executed'), findsOneWidget);
     expect(find.text('Pending'), findsNothing);
+  });
+
+  testWidgets('submitting a blank goal shows a validation error', (tester) async {
+    await pumpScreen(tester);
+    pending.complete(const []);
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('propose-button')));
+    await tester.pump();
+
+    expect(find.text('Enter a goal first.'), findsOneWidget);
+    expect(api.proposed, isEmpty);
+  });
+
+  testWidgets('proposing a goal shows loading then refreshes the list', (tester) async {
+    await pumpScreen(tester);
+    pending.complete(const []);
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('goal-input')),
+      'Mention the eval report in the README',
+    );
+    await tester.tap(find.byKey(const Key('propose-button')));
+    await tester.pump();
+
+    expect(api.proposed, ['Mention the eval report in the README']);
+    expect(find.byKey(const Key('propose-loading-view')), findsOneWidget);
+
+    pending = Completer<List<AgentProposal>>();
+    pendingPropose.complete(pendingProposal);
+    await tester.pump();
+    pending.complete(const [pendingProposal]);
+    await tester.pump();
+
+    expect(find.byKey(const Key('propose-loading-view')), findsNothing);
+    expect(find.text('Mention the eval report in the README'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+  });
+
+  testWidgets('a policy refusal shows the refusal card with no retry button', (tester) async {
+    await pumpScreen(tester);
+    pending.complete(const []);
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('goal-input')),
+      'Open an issue in someone-else/repo',
+    );
+    await tester.tap(find.byKey(const Key('propose-button')));
+    await tester.pump();
+
+    pendingPropose.completeError(
+      const ChatApiException(
+        'The proposed repo is not the configured repository.',
+        statusCode: 403,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('propose-refusal-card')), findsOneWidget);
+    expect(
+      find.text('The proposed repo is not the configured repository.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('propose-error-state')), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('a server failure while proposing shows error with retry', (tester) async {
+    await pumpScreen(tester);
+    pending.complete(const []);
+    await tester.pump();
+
+    await tester.enterText(find.byKey(const Key('goal-input')), 'Draft a docs fix');
+    await tester.tap(find.byKey(const Key('propose-button')));
+    await tester.pump();
+
+    pendingPropose.completeError(
+      const ChatApiException('Server error (502).', retryable: true, statusCode: 502),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('propose-error-state')), findsOneWidget);
+    expect(find.text('Server error (502).'), findsOneWidget);
+
+    pendingPropose = Completer<AgentProposal>();
+    pending = Completer<List<AgentProposal>>();
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+
+    expect(api.proposed, ['Draft a docs fix', 'Draft a docs fix']);
+    expect(find.byKey(const Key('propose-loading-view')), findsOneWidget);
+
+    pendingPropose.complete(pendingProposal);
+    await tester.pump();
+    pending.complete(const [pendingProposal]);
+    await tester.pump();
+
+    expect(find.byKey(const Key('propose-error-state')), findsNothing);
+    expect(find.text('Mention the eval report in the README'), findsOneWidget);
   });
 }

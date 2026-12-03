@@ -8,6 +8,7 @@ class FakeApi extends ChatApi {
     this.onAsk,
     this.onList,
     this.onProposals,
+    this.onPropose,
     this.onApprove,
     this.onReject,
   });
@@ -15,12 +16,14 @@ class FakeApi extends ChatApi {
   Future<AskResponse> Function(AskRequest request)? onAsk;
   Future<List<DocumentInfo>> Function(String user)? onList;
   Future<List<AgentProposal>> Function(String user)? onProposals;
+  Future<AgentProposal> Function(String goal, String user)? onPropose;
   Future<AgentProposal> Function(String id, String user)? onApprove;
   Future<AgentProposal> Function(String id, String user)? onReject;
 
   final List<AskRequest> asked = [];
   final List<String> listed = [];
   final List<String> proposalsListed = [];
+  final List<String> proposed = [];
   final List<String> approved = [];
   final List<String> rejected = [];
 
@@ -40,6 +43,12 @@ class FakeApi extends ChatApi {
   Future<List<AgentProposal>> listProposals(String user) {
     proposalsListed.add(user);
     return onProposals!(user);
+  }
+
+  @override
+  Future<AgentProposal> proposeProposal(String goal, String user) {
+    proposed.add(goal);
+    return onPropose!(goal, user);
   }
 
   @override

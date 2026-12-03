@@ -27,15 +27,72 @@ class ApprovalsScreen extends StatefulWidget {
 class _ApprovalsScreenState extends State<ApprovalsScreen> {
   late final AgentRepository _repository =
       widget.repository ?? AgentRepository();
+  final TextEditingController _goalController = TextEditingController();
 
   _ApprovalsState _state = _ApprovalsState.loading;
   List<AgentProposal> _proposals = const [];
   String? _error;
 
+  bool _proposing = false;
+  String _lastGoal = '';
+  String? _proposeInputError;
+  String? _proposeRefusal;
+  String? _proposeError;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _goalController.dispose();
+    super.dispose();
+  }
+
+  void _onProposeSubmit() {
+    final goal = _goalController.text.trim();
+    if (goal.isEmpty) {
+      setState(() => _proposeInputError = 'Enter a goal first.');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    _propose(goal);
+  }
+
+  Future<void> _propose(String goal) async {
+    setState(() {
+      _proposing = true;
+      _lastGoal = goal;
+      _proposeInputError = null;
+      _proposeRefusal = null;
+      _proposeError = null;
+    });
+
+    try {
+      await _repository.propose(goal, widget.user);
+      if (!mounted) return;
+      _goalController.clear();
+      setState(() => _proposing = false);
+      await _load(quiet: true);
+    } on ChatApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _proposing = false;
+        if (error.statusCode == 403) {
+          _proposeRefusal = error.message;
+        } else {
+          _proposeError = error.message;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _proposing = false;
+        _proposeError = 'Something went wrong. Please try again.';
+      });
+    }
   }
 
   /// With [quiet] the list stays on screen while it refreshes, which is what
@@ -88,7 +145,55 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Actions')),
-      body: PageBody(child: _buildBody(context)),
+      body: PageBody(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Acting as ${widget.user} on $apiBaseUrl',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              key: const Key('goal-input'),
+              controller: _goalController,
+              minLines: 2,
+              maxLines: 4,
+              enabled: !_proposing,
+              decoration: InputDecoration(
+                labelText: 'Goal',
+                errorText: _proposeInputError,
+              ),
+              onSubmitted: (_) => _onProposeSubmit(),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            FilledButton(
+              key: const Key('propose-button'),
+              onPressed: _proposing ? null : _onProposeSubmit,
+              child: const Text('Propose'),
+            ),
+            if (_proposing) ...[
+              const SizedBox(height: AppSpacing.md),
+              const LoadingView(
+                key: Key('propose-loading-view'),
+                message: 'Drafting a proposal...',
+              ),
+            ] else if (_proposeRefusal != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              _ProposeRefusalCard(text: _proposeRefusal!),
+            ] else if (_proposeError != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              ErrorState(
+                key: const Key('propose-error-state'),
+                message: _proposeError!,
+                onRetry: () => _propose(_lastGoal),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            Expanded(child: _buildBody(context)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -135,5 +240,41 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           },
         );
     }
+  }
+}
+
+/// The allow-check turned the draft away. Not an error, so it uses a muted
+/// card with no retry.
+class _ProposeRefusalCard extends StatelessWidget {
+  const _ProposeRefusalCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      key: const Key('propose-refusal-card'),
+      color: colors.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.block, color: colors.onSurfaceVariant),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -12,6 +12,9 @@ class AgentRepository {
   Future<List<AgentProposal>> listProposals(String user) =>
       _api.listProposals(user);
 
+  Future<AgentProposal> propose(String goal, String user) =>
+      _api.proposeProposal(goal, user);
+
   /// Approving is what makes the server create the issue, once.
   Future<AgentProposal> approve(String id, String user) =>
       _api.approveProposal(id, user);

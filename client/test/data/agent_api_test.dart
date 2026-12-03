@@ -162,4 +162,42 @@ void main() {
       expect(proposal.status, ProposalStatus.rejected);
     });
   });
+
+  group('proposeProposal', () {
+    test('posts the goal and user to /agent/propose and parses the result', () async {
+      late RequestOptions seen;
+      final api = apiWith((options) async {
+        seen = options;
+        return jsonResponse(proposalJson());
+      });
+
+      final proposal = await api.proposeProposal('Mention the eval report', 'alice');
+
+      expect(seen.method, 'POST');
+      expect(seen.path, '/agent/propose');
+      expect(seen.data, {'goal': 'Mention the eval report', 'user': 'alice'});
+      expect(seen.receiveTimeout, const Duration(seconds: 90));
+      expect(proposal.id, 'p1');
+      expect(proposal.status, ProposalStatus.pending);
+    });
+
+    test('surfaces a 403 refusal with its status code and no retry', () async {
+      final api = apiWith((options) async => jsonResponse(
+            {'detail': 'The proposed repo is not the configured repository.'},
+            status: 403,
+          ));
+
+      expect(
+        () => api.proposeProposal('Open an issue in other/repo', 'alice'),
+        throwsA(isA<ChatApiException>()
+            .having(
+              (e) => e.message,
+              'message',
+              'The proposed repo is not the configured repository.',
+            )
+            .having((e) => e.statusCode, 'statusCode', 403)
+            .having((e) => e.retryable, 'retryable', isFalse)),
+      );
+    });
+  });
 }

@@ -245,6 +245,25 @@ class ChatApi {
     }
   }
 
+  /// Sends [goal] to POST /agent/propose and returns the pending proposal.
+  ///
+  /// The agent only drafts and stores the proposal; nothing is sent to GitHub.
+  Future<AgentProposal> proposeProposal(String goal, String user) async {
+    try {
+      final response = await _dio.post<Object?>(
+        '/agent/propose',
+        data: {'goal': goal, 'user': user},
+        // The graph may run several tool and model turns before answering.
+        options: Options(receiveTimeout: const Duration(seconds: 90)),
+      );
+      return AgentProposal.fromJson(response.data);
+    } on DioException catch (error) {
+      throw _describeAgentError(error);
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
+    }
+  }
+
   /// Approves a proposal with POST /agent/execute, which makes the server
   /// create the issue. The server sends one request to GitHub per proposal and
   /// answers a repeat with the stored result, so approving again is safe.
@@ -294,6 +313,7 @@ class ChatApi {
           ? detail
           : _describeDioError(error),
       retryable: _isRetryable(error),
+      statusCode: error.response?.statusCode,
     );
   }
 
@@ -329,10 +349,15 @@ class ChatApi {
 }
 
 class ChatApiException implements Exception {
-  const ChatApiException(this.message, {this.retryable = false});
+  const ChatApiException(
+    this.message, {
+    this.retryable = false,
+    this.statusCode,
+  });
 
   final String message;
   final bool retryable;
+  final int? statusCode;
 
   @override
   String toString() => message;
