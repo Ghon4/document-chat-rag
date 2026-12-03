@@ -40,4 +40,4 @@ One take, no editing. The flow is: ask a question, show the citations, ask somet
 
 ## After
 
-- [ ] Watch it once. The take should be about 43 seconds, with both in-corpus answers, a citation, the off-corpus question, the refusal, and the documents list.
+- [ ] Watch it once. The take should be about 58 seconds, with both in-corpus answers, a citation, the off-corpus question, the refusal, and the documents list.
