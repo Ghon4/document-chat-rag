@@ -1,6 +1,6 @@
 # python_ai_client
 
-Flutter client for the `python-ai` backend (see the [root README](../README.md)).
+Flutter client for the `document-chat-rag` backend (see the [root README](../README.md)).
 
 ## What it does
 
