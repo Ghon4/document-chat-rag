@@ -20,6 +20,12 @@ COPY README.md ./
 COPY src ./src
 RUN uv sync --locked --no-dev
 
+# AWS Lambda Web Adapter: lets the same image run unchanged on Lambda behind a function URL.
+# Outside Lambda the extension is inert, so `docker run` and compose behave as before.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
+ENV AWS_LWA_PORT=8000 \
+    AWS_LWA_READINESS_CHECK_PATH=/docs
+
 RUN useradd --create-home --uid 1000 app
 USER app
 
