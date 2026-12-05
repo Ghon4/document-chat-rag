@@ -1,8 +1,8 @@
-# python-ai
+# document-chat-rag
 
 A document-grounded chat app: a FastAPI and pgvector backend that answers only from your documents, cites the chunks it used, and refuses when they do not cover the question.
 
-[![tests](https://github.com/Ghon4/python-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/python-ai/actions/workflows/tests.yml)
+[![tests](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml)
 
 ## Demo
 
@@ -14,7 +14,7 @@ A document-grounded chat app: a FastAPI and pgvector backend that answers only f
 | --- | --- |
 | ![Ask screen with the refusal card for a question the documents do not cover](docs/img/05-refusal.png) | ![Documents screen listing the stored files with chunk counts](docs/img/06-documents.png) |
 
-Two screen recordings are attached to the [v0.2.0 release](https://github.com/Ghon4/python-ai/releases/tag/v0.2.0): the 58-second document chat (a question, a cited answer, a citation, the refusal, the Documents tab) and the 53-second bounded agent (a proposal, one approved issue, the audit rows, an out-of-bounds goal refused).
+Two screen recordings are attached to the [v0.2.0 release](https://github.com/Ghon4/document-chat-rag/releases/tag/v0.2.0): the 58-second document chat (a question, a cited answer, a citation, the refusal, the Documents tab) and the 53-second bounded agent (a proposal, one approved issue, the audit rows, an out-of-bounds goal refused).
 
 ### Proof it ran
 
@@ -89,8 +89,8 @@ The model sits behind a small provider interface (`src/python_ai/llm.py`, with t
 1. Clone and install:
 
 ```bash
-git clone https://github.com/Ghon4/python-ai.git
-cd python-ai
+git clone https://github.com/Ghon4/document-chat-rag.git
+cd document-chat-rag
 uv sync
 ```
 
