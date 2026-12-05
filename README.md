@@ -4,6 +4,9 @@ A document-grounded chat app: a FastAPI and pgvector backend that answers only f
 
 [![tests](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml)
 
+Write-up: https://ghon4.github.io/ai-projects/work/document-chat-rag/
+Bounded agent write-up: https://ghon4.github.io/ai-projects/work/bounded-agent/
+
 ## Demo
 
 | Answer with sources | Answer from another file |
