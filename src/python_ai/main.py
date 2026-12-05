@@ -7,7 +7,7 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 
 from python_ai.agent import StepLimitReached, run_agent
 from python_ai.agent_graph import ClientFactory, ToolFailure, run_agent_graph, stdio_client_factory
@@ -63,6 +63,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    return RedirectResponse(url="/docs")
 
 
 def get_provider() -> LLMProvider:
