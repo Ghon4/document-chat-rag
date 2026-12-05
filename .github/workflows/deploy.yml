@@ -1,65 +1,46 @@
 name: deploy
 
-# Manual only. Builds the image, smoke-tests it, pushes it to ECR and points the Lambda function at it.
+# Manual only. Builds the image, smoke-tests it, and pushes it to GitHub Container Registry.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write
+  packages: write
 
 env:
-  AWS_REGION: us-east-1
-  ECR_REPOSITORY: document-chat-rag
-  LAMBDA_FUNCTION: document-chat-rag
-  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+  IMAGE: ghcr.io/ghon4/document-chat-rag
 
 jobs:
-  deploy:
+  image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Build image
-        run: docker build --provenance=false -t document-chat-rag:ci .
+        run: docker build --provenance=false -t "$IMAGE:ci" .
 
       - name: Smoke test the container
         run: |
           docker run -d --name smoke -p 8000:8000 \
             -e DATABASE_URL=postgresql://x:x@localhost/x -e LLM_API_KEY=x \
-            document-chat-rag:ci
+            "$IMAGE:ci"
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8000/docs -o /dev/null && break
             sleep 2
           done
           curl -fsS http://127.0.0.1:8000/openapi.json | grep -q '"/ask"'
+          echo "smoke test passed: /docs answers and /openapi.json lists /ask"
           docker logs smoke
           docker rm -f smoke
 
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Push image
         run: |
-          IMAGE=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
-          docker tag document-chat-rag:ci "$IMAGE"
-          docker push "$IMAGE"
-          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-
-      - name: Create or update the Lambda function
-        env:
-          LAMBDA_ROLE_ARN: ${{ vars.LAMBDA_ROLE_ARN }}
-        run: |
-          if aws lambda get-function --function-name "$LAMBDA_FUNCTION" >/dev/null 2>&1; then
-            aws lambda update-function-code --function-name "$LAMBDA_FUNCTION" --image-uri "$IMAGE"
-          else
-            aws lambda create-function --function-name "$LAMBDA_FUNCTION" \
-              --package-type Image --code ImageUri="$IMAGE" \
-              --role "$LAMBDA_ROLE_ARN" --timeout 60 --memory-size 1024
-          fi
-          aws lambda wait function-updated --function-name "$LAMBDA_FUNCTION"
+          docker tag "$IMAGE:ci" "$IMAGE:${{ github.sha }}"
+          docker tag "$IMAGE:ci" "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+          echo "Pushed $IMAGE:${{ github.sha }}"
