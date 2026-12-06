@@ -26,7 +26,7 @@ The Chat screen streams. `POST /chat` is the same call without streaming.
 
 ## Ask, streamed
 
-`POST /ask/stream` is the same answer, streamed, for the case where the wait is the problem. The client is not wired to it yet.
+`POST /ask/stream` is the same answer, streamed, for the case where the wait is the problem. `AskScreen` uses it through `ChatApi.streamAsk`: the answer grows as the `delta` events arrive, and the citations appear under it once `sources` comes in. A `refusal` event shows the refusal card and drops any words that came before it. A 429 from the search step, or an `error` event, shows as a plain line with a Retry button.
 
 1. The request body is the same `AskRequest`: `{"question", "user", "k"}`, and a bad body is a 422 before anything runs.
 2. `ask_stream()` in `main.py` calls `prepare_question` (`src/python_ai/ask.py`) first: the search, the per-part searches for a compound question, and the `MAX_DISTANCE` drop. Nothing is streamed until that returns.
