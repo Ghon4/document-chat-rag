@@ -24,3 +24,25 @@ jobs:
       # need a real Postgres, so they are excluded here.
       - name: Run backend tests
         run: uv run pytest -m "not database"
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned, so the SDK cache keyed on the version keeps hitting.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The client tests use a mocked adapter, so no backend is needed here.
+      - name: Run client tests
+        run: flutter test
