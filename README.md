@@ -1,13 +1,27 @@
-# document-chat-rag
+# Document chat
 
-A document-grounded chat app: a FastAPI and pgvector backend that answers only from your documents, cites the chunks it used, and refuses when they do not cover the question.
+Ask questions about a set of documents and get an answer built only from them, with the chunks it used and the file each came from. Ask something the documents do not cover and it says so instead of guessing.
 
 [![tests](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml)
 
-Write-up: https://ghon4.github.io/ai-projects/work/document-chat-rag/
-Bounded agent write-up: https://ghon4.github.io/ai-projects/work/bounded-agent/
+Write-ups: [document chat](https://ghon4.github.io/ai-projects/work/document-chat-rag/), and the [bounded agent](https://ghon4.github.io/ai-projects/work/bounded-agent/) that proposes a GitHub issue from the same documents and creates it only after a person approves it.
 
-## Demo
+## Numbers
+
+The eval is 53 questions, every one scored in code: 32 have an answer in the documents and 21 must be refused. The committed run is the one of 3 Dec 2026 with `gemini-3.5-flash-lite`; `evals/report.md` has every question and `evals/results.json` is the record behind it.
+
+- **53 of 53** questions passed every check that applies to them: refusal, citation and groundedness.
+- **21 of 21 refusals correct**: 12 near-miss questions that name the corpus but ask for something it does not cover, and 9 off-topic ones. None was answered.
+- **4.1 s mean and 18.4 s max** per question end to end, with the chat call at about 0.9 s and the embedding call at about 0.5 s (medians).
+- **1138 backend and 181 client tests**, no network in the default run.
+
+[Run the eval](#run-the-eval) has the method, and `eval --check` is the gate: it fails a run when a question that used to pass stops passing.
+
+## What it refuses, and why
+
+The questions I care most about are the near misses. They are about these documents, most of their words are in them, and the answer is not: that is where a retrieval system makes something up. The eval has 12 of them and all 12 are refused. The decision is made in code before the model is asked anything. If no chunk is closer than 0.6, the answer is one fixed line, the model is never called, and the same question gets the same answer every time. When chunks are sent, the model may combine facts from different excerpts, but it must refuse unless together they cover every part of the question. An answer that reads well and cannot be checked costs more than "I do not have that in the ingested documents".
+
+## Screens and recordings
 
 | Answer with sources | Answer from another file |
 | --- | --- |
@@ -41,10 +55,6 @@ The same limits are exercised automatically by the injection suite in docs/injec
 ![Actions tab after the proposal was rejected](docs/demo/06b-actions-tab-rejected.png)
 
 ![Refusal card for an out-of-bounds goal](docs/demo/07-out-of-bounds-refusal.png)
-
-## Overview
-
-A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat replies and answers questions from a small set of Markdown documents, with citations back to the stored chunks. When the documents do not cover a question, it refuses instead of guessing. A Flutter client in `client/` has Chat, Ask, Documents and Actions screens.
 
 ## What it does
 
