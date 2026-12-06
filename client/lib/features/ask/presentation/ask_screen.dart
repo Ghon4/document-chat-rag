@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/config.dart';
@@ -9,12 +11,14 @@ import '../data/ask_repository.dart';
 import '../domain/ask_models.dart';
 import 'answer_card.dart';
 
-enum _AskState { idle, loading, answer, refusal, error }
+enum _AskState { idle, loading, streaming, answer, refusal, error }
 
 /// Ask a question and read an answer built from the user's own documents.
 ///
-/// One request, one answer: loading, then either the answer with its
-/// citations, the refusal card, or an error with a retry.
+/// The answer streams in as it is written. Loading shows until the first words
+/// arrive, then the text grows, and the citations appear under it once the
+/// answer is finished. A question the documents do not cover ends in the
+/// refusal card, and a failure ends in an error with a retry.
 class AskScreen extends StatefulWidget {
   const AskScreen({super.key, this.repository, this.user = apiUser});
 
@@ -32,11 +36,14 @@ class _AskScreenState extends State<AskScreen> {
   _AskState _state = _AskState.idle;
   String _lastQuestion = '';
   String? _inputError;
-  AskResponse? _response;
+  StreamSubscription<AskStreamEvent>? _subscription;
+  String _text = '';
+  List<Citation> _sources = const [];
   String? _error;
 
   @override
   void dispose() {
+    _subscription?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -50,28 +57,49 @@ class _AskScreenState extends State<AskScreen> {
     _ask(question);
   }
 
-  Future<void> _ask(String question) async {
+  void _ask(String question) {
+    _subscription?.cancel();
     setState(() {
       _state = _AskState.loading;
       _lastQuestion = question;
       _inputError = null;
-      _response = null;
+      _text = '';
+      _sources = const [];
       _error = null;
     });
 
-    try {
-      final response = await _repository.ask(
-        AskRequest(question: question, user: widget.user),
-      );
-      if (!mounted) return;
-      setState(() {
-        _response = response;
-        _state = response.grounded ? _AskState.answer : _AskState.refusal;
-      });
-    } on ChatApiException catch (error) {
-      _showError(error.message);
-    } catch (_) {
-      _showError('Something went wrong. Please try again.');
+    _subscription = _repository
+        .stream(AskRequest(question: question, user: widget.user))
+        .listen(
+          _onEvent,
+          onError: (Object _) =>
+              _showError('Something went wrong. Please try again.'),
+        );
+  }
+
+  void _onEvent(AskStreamEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case AskStreamDelta(:final text):
+        setState(() {
+          _text += text;
+          _state = _AskState.streaming;
+        });
+      case AskStreamSources(:final sources):
+        setState(() => _sources = sources);
+      case AskStreamRefusal(:final answer):
+        // Any words that arrived before the refusal were the start of it.
+        setState(() {
+          _text = answer;
+          _sources = const [];
+          _state = _AskState.refusal;
+        });
+      case AskStreamDone():
+        if (_state == _AskState.streaming) {
+          setState(() => _state = _AskState.answer);
+        }
+      case AskStreamError(:final message):
+        _showError(message);
     }
   }
 
@@ -83,7 +111,8 @@ class _AskScreenState extends State<AskScreen> {
     });
   }
 
-  bool get _busy => _state == _AskState.loading;
+  bool get _busy =>
+      _state == _AskState.loading || _state == _AskState.streaming;
 
   @override
   Widget build(BuildContext context) {
@@ -149,10 +178,17 @@ class _AskScreenState extends State<AskScreen> {
         return const SizedBox.shrink(); // handled in _buildResult
       case _AskState.loading:
         return const LoadingView(message: 'Looking through your documents...');
+      case _AskState.streaming:
       case _AskState.answer:
-        return AnswerCard(response: _response!);
+        return AnswerCard(
+          response: AskResponse(
+            answer: _text,
+            sources: _sources,
+            grounded: true,
+          ),
+        );
       case _AskState.refusal:
-        return _RefusalCard(text: _response!.answer);
+        return _RefusalCard(text: _text);
       case _AskState.error:
         return ErrorState(
           message: _error ?? 'Unknown error',
