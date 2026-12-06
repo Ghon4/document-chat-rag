@@ -24,6 +24,18 @@ The Chat screen streams. `POST /chat` is the same call without streaming.
 6. Otherwise the close chunks and the question go to the model. It may combine facts from different excerpts, naming the file of each, and it refuses unless the excerpts together cover every part. The reply is validated and returned with those chunks as `sources` and `grounded: true`. If the model itself answers with the refusal sentence, the response is the refusal instead.
 7. A refusal is a normal response, not an error. The screen shows it on its own card. There is no automatic retry; the screen offers one.
 
+## Ask, streamed
+
+`POST /ask/stream` is the same answer, streamed, for the case where the wait is the problem. The client is not wired to it yet.
+
+1. The request body is the same `AskRequest`: `{"question", "user", "k"}`, and a bad body is a 422 before anything runs.
+2. `ask_stream()` in `main.py` calls `prepare_question` (`src/python_ai/ask.py`) first: the search, the per-part searches for a compound question, and the `MAX_DISTANCE` drop. Nothing is streamed until that returns.
+3. If no chunk is close enough, the response is one `refusal` event and nothing else. The model is never called, so a question the documents do not cover is answered in one round trip.
+4. Otherwise the prompt is `build_prompt`, the same one `/ask` sends, and the provider streams it. `stream_reply` turns each piece into a `delta` event and validates the assembled reply at the end.
+5. The assembled reply is then passed to `grounded_tail`. A reply that is the refusal sentence becomes one `refusal` event, because there is nothing to cite. Any other reply gets one `sources` event carrying the same chunk list `/ask` returns, and then `done`.
+6. A failure part-way is one `error` event in place of `sources` and `done`. The reply is never restarted.
+7. The events are `refusal`, `delta`, `sources`, `done` and `error`. `stream_events`, which `/chat/stream` uses, is now a call to `stream_reply` with no tail, so both endpoints share the validation and the closing of the provider's stream.
+
 ## Approvals
 
 1. `ApprovalsScreen` (the Actions tab) calls `ChatApi.listProposals`, which sends `GET /agent/proposals?user=...`. `agent_proposals()` in `main.py` returns that user's own proposals from the `proposals` table, newest first.
