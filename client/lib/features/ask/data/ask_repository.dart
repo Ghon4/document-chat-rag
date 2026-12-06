@@ -10,4 +10,6 @@ class AskRepository {
   final ChatApi _api;
 
   Future<AskResponse> ask(AskRequest request) => _api.ask(request);
+
+  Stream<AskStreamEvent> stream(AskRequest request) => _api.streamAsk(request);
 }

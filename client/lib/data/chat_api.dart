@@ -212,6 +212,98 @@ class ChatApi {
     }
   }
 
+  /// Sends [request] to POST /ask/stream and yields the answer as it arrives.
+  ///
+  /// The stream always ends with [AskStreamDone] or [AskStreamError]. Failures
+  /// never throw: an error event, an HTTP or network failure, or a connection
+  /// that closes before the end all come out as an error event. A question the
+  /// documents do not cover is one refusal event and then the end of the
+  /// stream. There is no retry, because a half-shown answer cannot be restarted.
+  Stream<AskStreamEvent> streamAsk(AskRequest request) async* {
+    final Response<ResponseBody> response;
+    try {
+      response = await _dio.post<ResponseBody>(
+        '/ask/stream',
+        data: request.toJson(),
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: const {'Accept': 'text/event-stream'},
+          // Retrieval and the model both run before the first byte comes back.
+          receiveTimeout: const Duration(seconds: 45),
+        ),
+      );
+    } on DioException catch (error) {
+      yield AskStreamError(_describeDioError(error));
+      return;
+    }
+
+    final body = response.data;
+    if (body == null) {
+      yield const AskStreamError('Empty response from server.');
+      return;
+    }
+
+    var refused = false;
+    try {
+      await for (final data in _sseData(body.stream)) {
+        final event = _decodeAskEvent(data);
+        if (event == null) continue;
+        if (event is AskStreamRefusal) refused = true;
+        yield event;
+        if (event is AskStreamDone || event is AskStreamError) return;
+      }
+    } on FormatException {
+      yield const AskStreamError('Unexpected response from server.');
+      return;
+    } on DioException catch (error) {
+      yield AskStreamError(_describeDioError(error));
+      return;
+    } catch (_) {
+      yield const AskStreamError('The connection to the server was lost.');
+      return;
+    }
+
+    // A refusal for a question the documents do not cover has no done event.
+    yield refused
+        ? const AskStreamDone()
+        : const AskStreamError('The answer ended before it was finished.');
+  }
+
+  /// Returns null for event types this client does not know about.
+  AskStreamEvent? _decodeAskEvent(String data) {
+    final json = jsonDecode(data);
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('Event is not an object.');
+    }
+    switch (json['type']) {
+      case 'delta':
+        final text = json['text'];
+        if (text is! String) throw const FormatException('Delta has no text.');
+        return AskStreamDelta(text);
+      case 'sources':
+        final sources = json['sources'];
+        if (sources is! List) {
+          throw const FormatException('Sources is not a list.');
+        }
+        return AskStreamSources(sources.map(Citation.fromJson).toList());
+      case 'refusal':
+        final answer = json['answer'];
+        if (answer is! String) {
+          throw const FormatException('Refusal has no answer.');
+        }
+        return AskStreamRefusal(answer);
+      case 'done':
+        return const AskStreamDone();
+      case 'error':
+        final message = json['message'];
+        return AskStreamError(
+          message is String ? message : 'The answer failed.',
+        );
+      default:
+        return null;
+    }
+  }
+
   /// Gets the files [user] has ingested, with their chunk counts.
   Future<List<DocumentInfo>> listDocuments(String user) async {
     try {
@@ -332,6 +424,9 @@ class ChatApi {
     final status = error.response?.statusCode;
     if (status == 422) {
       return 'Message was rejected (blank or too long).';
+    }
+    if (status == 429) {
+      return 'The model is rate limited right now. Try again in a minute.';
     }
     if (status != null) {
       return 'Server error ($status).';

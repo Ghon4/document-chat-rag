@@ -1,4 +1,4 @@
-/// Request and response types for POST /ask and GET /documents.
+/// Request and response types for POST /ask, POST /ask/stream and GET /documents.
 ///
 /// The `fromJson` constructors check every field and throw a
 /// [FormatException] when the server sends something else, so a bad response
@@ -74,6 +74,48 @@ class AskResponse {
   final String answer;
   final List<Citation> sources;
   final bool grounded;
+}
+
+/// One event from POST /ask/stream.
+///
+/// A grounded answer is deltas, then one sources event, then done. A refusal
+/// is a refusal event; when the model refuses after some text already went
+/// out, the refusal comes after those deltas and replaces them.
+sealed class AskStreamEvent {
+  const AskStreamEvent();
+}
+
+/// The next piece of the answer.
+class AskStreamDelta extends AskStreamEvent {
+  const AskStreamDelta(this.text);
+
+  final String text;
+}
+
+/// The chunks the finished answer was built from, in the order they came.
+class AskStreamSources extends AskStreamEvent {
+  const AskStreamSources(this.sources);
+
+  final List<Citation> sources;
+}
+
+/// The documents do not cover the question.
+class AskStreamRefusal extends AskStreamEvent {
+  const AskStreamRefusal(this.answer);
+
+  final String answer;
+}
+
+/// The stream finished. Always the last event of a successful stream.
+class AskStreamDone extends AskStreamEvent {
+  const AskStreamDone();
+}
+
+/// The stream failed. Always the last event of a failed stream.
+class AskStreamError extends AskStreamEvent {
+  const AskStreamError(this.message);
+
+  final String message;
 }
 
 /// One ingested file and how many chunks it was split into.
