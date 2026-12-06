@@ -2,10 +2,12 @@ import 'package:python_ai_client/data/chat_api.dart';
 import 'package:python_ai_client/features/agent/domain/agent_models.dart';
 import 'package:python_ai_client/features/ask/domain/ask_models.dart';
 
-/// A ChatApi whose /ask, /documents and agent calls are answered by the test.
+/// A ChatApi whose /ask, /ask/stream, /documents and agent calls are answered
+/// by the test.
 class FakeApi extends ChatApi {
   FakeApi({
     this.onAsk,
+    this.onAskStream,
     this.onList,
     this.onProposals,
     this.onPropose,
@@ -14,6 +16,10 @@ class FakeApi extends ChatApi {
   });
 
   Future<AskResponse> Function(AskRequest request)? onAsk;
+
+  /// Answers /ask/stream with the given events. When it is not set, [onAsk]
+  /// answers instead and is played back as the events the server would send.
+  Stream<AskStreamEvent> Function(AskRequest request)? onAskStream;
   Future<List<DocumentInfo>> Function(String user)? onList;
   Future<List<AgentProposal>> Function(String user)? onProposals;
   Future<AgentProposal> Function(String goal, String user)? onPropose;
@@ -31,6 +37,28 @@ class FakeApi extends ChatApi {
   Future<AskResponse> ask(AskRequest request) {
     asked.add(request);
     return onAsk!(request);
+  }
+
+  @override
+  Stream<AskStreamEvent> streamAsk(AskRequest request) async* {
+    asked.add(request);
+    final stream = onAskStream;
+    if (stream != null) {
+      yield* stream(request);
+      return;
+    }
+    try {
+      final response = await onAsk!(request);
+      if (response.grounded) {
+        yield AskStreamDelta(response.answer);
+        yield AskStreamSources(response.sources);
+      } else {
+        yield AskStreamRefusal(response.answer);
+      }
+      yield const AskStreamDone();
+    } on ChatApiException catch (error) {
+      yield AskStreamError(error.message);
+    }
   }
 
   @override
