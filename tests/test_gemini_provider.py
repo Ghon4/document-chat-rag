@@ -12,6 +12,7 @@ from python_ai.llm import (
     LLMProvider,
     ProviderError,
     ProviderNotConfigured,
+    ProviderRateLimited,
     ProviderTimeout,
 )
 from python_ai.providers.gemini import GeminiProvider
@@ -175,7 +176,7 @@ def test_429_on_every_attempt_gives_clean_error() -> None:
     script = Script(error_response(429), error_response(429), error_response(429))
     provider, sleeps = build(script)
 
-    with pytest.raises(ProviderError) as info:
+    with pytest.raises(ProviderRateLimited) as info:
         provider.complete("hi")
 
     assert len(script.requests) == 3  # first try plus two retries
