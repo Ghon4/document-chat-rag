@@ -12,9 +12,10 @@ import 'features/documents/presentation/documents_screen.dart';
 
 /// The four screens behind a bottom navigation bar.
 ///
-/// Chat and Ask stay alive while hidden, so a half-read answer is still there
-/// when you come back. Documents and Actions are built fresh on every visit so
-/// their lists are always current.
+/// Ask is the first screen, because it is what the app is for. Ask and Chat
+/// stay alive while hidden, so a half-read answer is still there when you come
+/// back. Documents and Actions are built fresh on every visit so their lists
+/// are always current. Chat talks to the mock endpoint and sits last.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, this.api});
 
@@ -34,8 +35,8 @@ class _HomeShellState extends State<HomeShell> {
   late final AgentRepository _agentRepository = AgentRepository(api: _api);
   int _index = 0;
 
-  static const _documentsIndex = 2;
-  static const _actionsIndex = 3;
+  static const _documentsIndex = 1;
+  static const _actionsIndex = 2;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +44,6 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          ChatScreen(repository: _chatRepository),
           AskScreen(repository: _askRepository),
           if (_index == _documentsIndex)
             DocumentsScreen(repository: _documentsRepository)
@@ -53,17 +53,13 @@ class _HomeShellState extends State<HomeShell> {
             ApprovalsScreen(repository: _agentRepository)
           else
             const SizedBox.shrink(),
+          ChatScreen(repository: _chatRepository),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (index) => setState(() => _index = index),
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
-            label: 'Chat',
-          ),
           NavigationDestination(
             icon: Icon(Icons.question_answer_outlined),
             selectedIcon: Icon(Icons.question_answer),
@@ -78,6 +74,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.fact_check_outlined),
             selectedIcon: Icon(Icons.fact_check),
             label: 'Actions',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline),
+            selectedIcon: Icon(Icons.chat_bubble),
+            label: 'Chat',
           ),
         ],
       ),
