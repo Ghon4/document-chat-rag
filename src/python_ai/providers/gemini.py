@@ -289,9 +289,14 @@ class GeminiProvider(LLMProvider):
             raise ProviderNotConfigured("The language model is not configured.")
 
     def _payload(self, message: str) -> dict[str, object]:
+        # Pinned, so the same question gets the same answer. The grounded path
+        # refuses in the reply itself when the excerpts do not cover the
+        # question, and at the provider's default sampling that decision
+        # flipped now and then on questions the documents do answer.
         return {
             "model": self._settings.model,
             "messages": [{"role": "user", "content": message}],
+            "temperature": 0.0,
         }
 
     def _send_with_retries(
