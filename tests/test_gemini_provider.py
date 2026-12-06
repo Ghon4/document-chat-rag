@@ -89,6 +89,7 @@ def test_success_returns_text_and_sends_expected_request() -> None:
     assert json.loads(request.content) == {
         "model": "test-model",
         "messages": [{"role": "user", "content": "Say hi"}],
+        "temperature": 0.0,
     }
 
 

@@ -133,6 +133,7 @@ def test_stream_sends_the_expected_request() -> None:
         "model": "test-model",
         "messages": [{"role": "user", "content": "Say hi"}],
         "stream": True,
+        "temperature": 0.0,
     }
 
 
