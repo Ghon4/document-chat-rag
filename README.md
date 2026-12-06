@@ -50,6 +50,7 @@ A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat r
 
 - `POST /chat` and `POST /chat/stream` (server-sent events): plain chat with the model. Blank and oversized messages (over 2000 characters) are rejected with 422.
 - `POST /ask`: answers only from retrieved chunks, returns the chunks it used as `sources`, and refuses (`grounded: false`, no model call) when nothing close enough is found.
+- `POST /ask/stream`: the same grounded answer as server-sent events. A question the documents do not cover comes back as one `refusal` event with no model call; otherwise the answer arrives as `delta` events, then one `sources` event, then `done`.
 - `GET /documents`: the files stored for a user, with chunk counts.
 - Per-user isolation: every chunk has an owner, and every query filters on it. A user never sees another user's documents.
 - Command line tools to create the table, ingest the corpus, search it, and run a scored eval.
@@ -196,6 +197,26 @@ The body is `{ "question": "...", "user": "...", "k": 5 }`. `question` and `user
 ```
 
 When nothing is close enough, the answer is `I do not have that in the ingested documents.` with `grounded: false` and no sources.
+
+### Streamed
+
+`POST /ask/stream` takes the same body as `/ask` and answers with server-sent events. `-N` turns off curl's buffering, so the pieces print as they arrive:
+
+```bash
+curl -N -X POST http://127.0.0.1:8000/ask/stream -H "Content-Type: application/json" -d '{"question": "How do I share a fixture between test files?", "user": "public"}'
+```
+
+Each event is one JSON object on a `data:` line:
+
+| Event | When | Payload |
+| --- | --- | --- |
+| `refusal` | Nothing was close enough, or the model refused | `answer`: the refusal text |
+| `delta` | Each piece of the answer, in order | `text` |
+| `sources` | Once, after the last word | `sources`: the same chunk list `/ask` returns |
+| `done` | Once, at the end | `source` |
+| `error` | The model failed part-way | `message` |
+
+A refusal is a single `refusal` event and the stream ends there: no deltas, no sources and no `done`, because no model was called. The search and the distance check run before anything is streamed, so a question the documents do not cover comes back in one round trip instead of after the wait for an answer. A stream that fails part-way sends `error` in place of `sources` and `done`, and the reply is never restarted.
 
 `GET /documents?user=public` returns the files stored for that user, sorted by name:
 

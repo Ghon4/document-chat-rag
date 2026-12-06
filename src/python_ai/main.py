@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
@@ -19,7 +19,7 @@ from python_ai.approval import (
     record_refusal,
     reject_proposal,
 )
-from python_ai.ask import answer_question
+from python_ai.ask import REFUSAL, answer_question, build_prompt, citations, prepare_question
 from python_ai.audit import AuditLog, PgAuditLog
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl, load_db_settings
 from python_ai.db import connect as connect_database
@@ -36,6 +36,7 @@ from python_ai.policy import PolicyViolation
 from python_ai.providers.gemini import GeminiProvider
 from python_ai.proposals import PgProposalStore, ProposalNotFound, ProposalStore, StoredProposal
 from python_ai.retrieval import Retriever, retrieve_from_database
+from python_ai.search import Hit
 from python_ai.schemas import (
     AskRequest,
     AskResponse,
@@ -93,13 +94,26 @@ def chat(
     return ChatResponse(reply=reply, source=provider.source)
 
 
-def sse_event(payload: dict[str, str]) -> str:
+def sse_event(payload: dict[str, object]) -> str:
     """One server-sent event: a single data line followed by a blank line."""
     return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
 
-def stream_events(provider: LLMProvider, pieces: Iterator[str]) -> Iterator[str]:
-    """Turn the provider's pieces into SSE events, ending in done or error."""
+# A streamed response is never cached and never buffered by a proxy in front of it.
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+def stream_reply(
+    provider: LLMProvider,
+    pieces: Iterator[str],
+    tail: Callable[[str], Iterator[str]] | None = None,
+) -> Iterator[str]:
+    """Send the provider's pieces as delta events, then the tail, then done.
+
+    The whole reply is validated before the tail runs, so a reply that comes out
+    blank or too long is one error event and no done. A failure part-way is
+    final: the reply is never restarted.
+    """
     parts: list[str] = []
     try:
         for piece in pieces:
@@ -107,7 +121,7 @@ def stream_events(provider: LLMProvider, pieces: Iterator[str]) -> Iterator[str]
                 continue
             parts.append(piece)
             yield sse_event({"type": "delta", "text": piece})
-        validate_reply("".join(parts))
+        answer = validate_reply("".join(parts))
     except LLMError as exc:
         yield sse_event({"type": "error", "message": str(exc)})
     except Exception:
@@ -115,11 +129,38 @@ def stream_events(provider: LLMProvider, pieces: Iterator[str]) -> Iterator[str]
         message = "Something went wrong while streaming the reply."
         yield sse_event({"type": "error", "message": message})
     else:
+        if tail is not None:
+            yield from tail(answer)
         yield sse_event({"type": "done", "source": provider.source})
     finally:
         close = getattr(pieces, "close", None)
         if close is not None:
             close()
+
+
+def stream_events(provider: LLMProvider, pieces: Iterator[str]) -> Iterator[str]:
+    """Turn the provider's pieces into SSE events, ending in done or error."""
+    yield from stream_reply(provider, pieces)
+
+
+def grounded_tail(answer: str, hits: list[Hit]) -> Iterator[str]:
+    """What follows the last word of a grounded answer: its sources, or a refusal.
+
+    The sources go out only once the answer is complete, so the app can show the
+    text arriving and attach the citations afterwards. A reply that turns out to
+    be the refusal sentence gets a refusal event instead, because there is
+    nothing to cite.
+    """
+    if answer == REFUSAL:
+        logger.info("ask refused by the model chunks=%d", len(hits))
+        yield sse_event({"type": "refusal", "answer": REFUSAL})
+        return
+
+    best_distance = min(hit.distance for hit in hits)
+    logger.info("ask answered chunks=%d best_distance=%.4f", len(hits), best_distance)
+    yield sse_event(
+        {"type": "sources", "sources": [citation.model_dump() for citation in citations(hits)]}
+    )
 
 
 @app.post("/chat/stream")
@@ -137,7 +178,7 @@ def chat_stream(
     return StreamingResponse(
         stream_events(provider, pieces),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers=SSE_HEADERS,
     )
 
 
@@ -168,6 +209,57 @@ def ask(
         raise HTTPException(status_code=504, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+@app.post("/ask/stream")
+def ask_stream(
+    body: AskRequest,
+    provider: Annotated[LLMProvider, Depends(get_provider)],
+    retrieve: Annotated[Retriever, Depends(get_retriever)],
+) -> StreamingResponse:
+    """The same answer as /ask, streamed, with its sources after the last word.
+
+    The search and the distance check run before anything is streamed, so a
+    question the documents do not cover is one refusal event and no model call.
+    Otherwise the answer arrives as delta events, then one sources event, then
+    done. A failure part-way is one error event and no done.
+    """
+    try:
+        close = prepare_question(body.question, body.user, body.k, retrieve=retrieve)
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("ask failed while querying the document store")
+        raise HTTPException(
+            status_code=503,
+            detail="The document store could not be queried.",
+        ) from None
+    except ProviderNotConfigured as exc:
+        # Retrieval embeds the question, so the model can fail before the gate does.
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from None
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+    if not close:
+        # The refusal never streams: one event, no deltas, no model call.
+        return StreamingResponse(
+            iter([sse_event({"type": "refusal", "answer": REFUSAL})]),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
+
+    try:
+        pieces = provider.stream(build_prompt(body.question, close))
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    return StreamingResponse(
+        stream_reply(provider, pieces, tail=lambda answer: grounded_tail(answer, close)),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
 
 
 def get_github_repo() -> str | None:

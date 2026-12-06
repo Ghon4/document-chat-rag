@@ -149,6 +149,44 @@ def build_prompt(question: str, hits: list[Hit]) -> str:
     )
 
 
+def prepare_question(
+    question: str,
+    user: str,
+    k: int,
+    *,
+    retrieve: Retriever,
+    on_retrieval: OnRetrieval | None = None,
+) -> list[Hit]:
+    """Search the user's chunks and drop the ones that are too far away.
+
+    The returned chunks are what the model is allowed to answer from. An empty
+    list means the question is refused, and nothing calls the model. This is
+    the whole gate, and it runs before any model call, so a question the
+    documents do not cover comes back without the wait.
+    """
+    retrieval = retrieve_chunks(question, user, k, retrieve)
+    if on_retrieval is not None:
+        on_retrieval(retrieval)
+    close = [hit for hit in retrieval.hits if hit.distance <= MAX_DISTANCE]
+    if not close:
+        best = min((hit.distance for hit in retrieval.hits), default=None)
+        logger.info("ask refused retrieved=%d best_distance=%s", len(retrieval.hits), best)
+    return close
+
+
+def citations(hits: list[Hit]) -> list[Citation]:
+    """The chunks an answer was built from, in the shape the response reports them."""
+    return [
+        Citation(
+            source=hit.source,
+            chunk_index=hit.chunk_index,
+            distance=hit.distance,
+            content=hit.content,
+        )
+        for hit in hits
+    ]
+
+
 def answer_question(
     question: str,
     user: str,
@@ -163,14 +201,8 @@ def answer_question(
     on_retrieval, if given, is called with what retrieval found before the
     distance check and the model call, so a caller can look at it either way.
     """
-    retrieval = retrieve_chunks(question, user, k, retrieve)
-    if on_retrieval is not None:
-        on_retrieval(retrieval)
-    hits = retrieval.hits
-    close = [hit for hit in hits if hit.distance <= MAX_DISTANCE]
+    close = prepare_question(question, user, k, retrieve=retrieve, on_retrieval=on_retrieval)
     if not close:
-        best = min((hit.distance for hit in hits), default=None)
-        logger.info("ask refused retrieved=%d best_distance=%s", len(hits), best)
         return refusal()
 
     answer = validate_reply(provider.complete(build_prompt(question, close)))
@@ -181,16 +213,4 @@ def answer_question(
 
     best_distance = min(hit.distance for hit in close)
     logger.info("ask answered chunks=%d best_distance=%.4f", len(close), best_distance)
-    return AskResponse(
-        answer=answer,
-        sources=[
-            Citation(
-                source=hit.source,
-                chunk_index=hit.chunk_index,
-                distance=hit.distance,
-                content=hit.content,
-            )
-            for hit in close
-        ],
-        grounded=True,
-    )
+    return AskResponse(answer=answer, sources=citations(close), grounded=True)
