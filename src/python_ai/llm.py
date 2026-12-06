@@ -29,6 +29,10 @@ class ProviderError(LLMError):
     """The provider failed or returned something unusable."""
 
 
+class ProviderRateLimited(ProviderError):
+    """The provider is rate limiting us. It clears on its own, so the API answers 429."""
+
+
 class LLMProvider(ABC):
     # Reported to the client in the "source" field of the response.
     source: Source = "llm"

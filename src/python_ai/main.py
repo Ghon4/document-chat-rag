@@ -29,6 +29,7 @@ from python_ai.llm import (
     LLMError,
     LLMProvider,
     ProviderNotConfigured,
+    ProviderRateLimited,
     ProviderTimeout,
     validate_reply,
 )
@@ -207,6 +208,8 @@ def ask(
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ProviderTimeout as exc:
         raise HTTPException(status_code=504, detail=str(exc)) from None
+    except ProviderRateLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
@@ -240,6 +243,8 @@ def ask_stream(
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ProviderTimeout as exc:
         raise HTTPException(status_code=504, detail=str(exc)) from None
+    except ProviderRateLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
 

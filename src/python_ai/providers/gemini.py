@@ -23,6 +23,7 @@ from python_ai.llm import (
     LLMProvider,
     ProviderError,
     ProviderNotConfigured,
+    ProviderRateLimited,
     ProviderTimeout,
 )
 from python_ai.settings import Settings
@@ -133,7 +134,7 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
 
 def _error_for_status(status: int) -> LLMError:
     if status == 429:
-        return ProviderError("The language model is rate limited right now. Try again soon.")
+        return ProviderRateLimited("The language model is rate limited right now. Try again soon.")
     if status >= 500:
         return ProviderError("The language model is temporarily unavailable.")
     return ProviderError("The language model rejected the request.")
