@@ -30,7 +30,7 @@ On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed
 | rejected | Refused in the app, nothing sent |
 | refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
 
-The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1099 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
+The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1136 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
 
 ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
 
