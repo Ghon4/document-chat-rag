@@ -30,7 +30,7 @@ On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed
 | rejected | Refused in the app, nothing sent |
 | refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
 
-The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1136 backend tests and 155 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
+The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1138 backend tests and 181 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
 
 ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
 
@@ -50,7 +50,7 @@ A chat app with a document-grounded "Ask" mode. A FastAPI backend streams chat r
 
 - `POST /chat` and `POST /chat/stream` (server-sent events): plain chat with the model. Blank and oversized messages (over 2000 characters) are rejected with 422.
 - `POST /ask`: answers only from retrieved chunks, returns the chunks it used as `sources`, and refuses (`grounded: false`, no model call) when nothing close enough is found.
-- `POST /ask/stream`: the same grounded answer as server-sent events. A question the documents do not cover comes back as one `refusal` event with no model call; otherwise the answer arrives as `delta` events, then one `sources` event, then `done`.
+- `POST /ask/stream`: the same grounded answer as server-sent events. A question the documents do not cover comes back as one `refusal` event with no model call; otherwise the answer arrives as `delta` events, then one `sources` event, then `done`. When the model provider is rate limiting, the search step answers 429 instead of 502, and a failure after the answer started is an `error` event.
 - `GET /documents`: the files stored for a user, with chunk counts.
 - Per-user isolation: every chunk has an owner, and every query filters on it. A user never sees another user's documents.
 - Command line tools to create the table, ingest the corpus, search it, and run a scored eval.
@@ -296,7 +296,7 @@ The Android emulator reaches the host machine at `http://10.0.2.2:8000`, which i
 The bottom bar switches between:
 
 - **Chat**: streaming replies, with a Retry button on errors. `ChatApi` also retries once on connection and 5xx failures.
-- **Ask**: `POST /ask`, with tappable citations and a separate card when the documents do not cover the question.
+- **Ask**: the first screen. It streams the answer from `POST /ask/stream`, shows tappable citations under the finished answer, and uses a separate card when the documents do not cover the question. A rate limit shows as a plain line, not a status code.
 - **Documents**: `GET /documents`.
 
 Ask and Documents use the user name `public`. To use another, add `--dart-define=API_USER=alice`. Run the client tests with `flutter test` inside `client/`.
