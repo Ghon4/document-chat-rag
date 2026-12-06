@@ -22,6 +22,7 @@ from python_ai.llm import (
     LLMProvider,
     ProviderError,
     ProviderNotConfigured,
+    ProviderRateLimited,
     ProviderTimeout,
 )
 from python_ai.main import app, get_retriever
@@ -460,3 +461,16 @@ def test_the_sync_endpoint_still_answers_in_one_piece(client_for: ClientFor) -> 
         ],
         "grounded": True,
     }
+
+
+def test_a_rate_limited_model_is_a_429_and_nothing_is_streamed(client_for: ClientFor) -> None:
+    message = "The language model is rate limited right now. Try again soon."
+    provider = FakeStreamProvider("should never be used")
+    client = ask_client(client_for, provider, FakeRetriever(ProviderRateLimited(message)))
+
+    response = client.post("/ask/stream", json=payload())
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == message
+    assert not response.headers["content-type"].startswith("text/event-stream")
+    assert provider.messages == []

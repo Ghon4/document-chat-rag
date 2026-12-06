@@ -19,7 +19,13 @@ from python_ai.ask import (
     split_question,
 )
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
-from python_ai.llm import LLMProvider, ProviderError, ProviderNotConfigured, ProviderTimeout
+from python_ai.llm import (
+    LLMProvider,
+    ProviderError,
+    ProviderNotConfigured,
+    ProviderRateLimited,
+    ProviderTimeout,
+)
 from python_ai.main import get_retriever
 from python_ai.schemas import AskResponse, Citation
 from python_ai.search import Hit
@@ -619,3 +625,14 @@ def test_the_retrieval_is_reported_before_the_model_is_called() -> None:
     )
 
     assert order == ["retrieval", "model"]
+
+
+def test_a_rate_limited_model_is_a_429(client_for: ClientFor) -> None:
+    message = "The language model is rate limited right now. Try again soon."
+    provider = FakeProvider("should never be used")
+    client = ask_client(client_for, provider, FakeRetriever(ProviderRateLimited(message)))
+
+    response = client.post("/ask", json=body())
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == message
