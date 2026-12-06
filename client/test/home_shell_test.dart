@@ -6,7 +6,7 @@ import 'package:python_ai_client/home_shell.dart';
 import 'support/fake_api.dart';
 
 void main() {
-  testWidgets('starts on chat and reaches the ask and documents screens',
+  testWidgets('starts on ask and reaches the documents and chat screens',
       (tester) async {
     final api = FakeApi(
       onAsk: (request) async => groundedAnswer,
@@ -14,17 +14,9 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp(home: HomeShell(api: api)));
 
-    expect(find.text('Mock chat'), findsOneWidget);
-    expect(api.listed, isEmpty);
-
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.text('Ask'),
-    ));
-    await tester.pumpAndSettle();
-
     expect(find.text('Ask a question about your documents.'), findsOneWidget);
     expect(find.text('Mock chat'), findsNothing);
+    expect(api.listed, isEmpty);
 
     await tester.tap(find.descendant(
       of: find.byType(NavigationBar),
@@ -34,6 +26,26 @@ void main() {
 
     expect(find.text('notes.md'), findsOneWidget);
     expect(find.text('3 chunks'), findsOneWidget);
+    expect(find.text('Ask a question about your documents.'), findsNothing);
+
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text('Chat'),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mock chat'), findsOneWidget);
+  });
+
+  testWidgets('the tabs run Ask, Documents, Actions, Chat', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: HomeShell(api: FakeApi())));
+
+    final labels = tester
+        .widgetList<NavigationDestination>(find.byType(NavigationDestination))
+        .map((destination) => destination.label)
+        .toList();
+
+    expect(labels, ['Ask', 'Documents', 'Actions', 'Chat']);
   });
 
   testWidgets('has an Actions tab that lists the proposals waiting for approval',
