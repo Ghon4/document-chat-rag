@@ -4,9 +4,9 @@ Flutter client for the `document-chat-rag` backend (see the [root README](../REA
 
 ## What it does
 
-- **Chat**: streams replies from `POST /chat/stream`, with a Retry button on errors.
-- **Ask**: sends a question to `POST /ask` and shows the answer with tappable citations, or a separate card when the documents do not cover the question.
+- **Ask**: the first screen. Sends a question to `POST /ask/stream`, shows the answer as it arrives, then tappable citations under it, or a separate card when the documents do not cover the question. A rate limit shows as a plain line.
 - **Documents**: lists the stored files and their chunk counts from `GET /documents`.
+- **Chat**: streams replies from `POST /chat/stream`, with a Retry button on errors. It is the last tab.
 - Every screen shows loading, success and error states explicitly.
 - All HTTP calls live in one class, `ChatApi` (built on [`dio`](https://pub.dev/packages/dio)), so tests can replace it with a fake.
 
