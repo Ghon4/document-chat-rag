@@ -1,11 +1,11 @@
 {
-    "name": "python_ai_client",
-    "short_name": "python_ai_client",
+    "name": "Document chat",
+    "short_name": "Document chat",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#0E7C86",
+    "description": "Ask questions about a set of documents and get an answer built only from them, with the chunks it used. When the documents do not cover the question, it refuses instead of guessing.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
