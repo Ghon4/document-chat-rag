@@ -5,6 +5,7 @@ speaks the same protocol only needs different LLM_* settings; a provider with a
 different protocol needs another class like this one.
 """
 
+import base64
 import json
 import logging
 import math
@@ -41,6 +42,14 @@ EMBED_PAUSE_SECONDS = 1.0
 EMBED_PATIENCE_SECONDS = 600.0
 RATE_LIMIT_BASE_DELAY_SECONDS = 2.0
 RATE_LIMIT_MAX_DELAY_SECONDS = 60.0
+# What the model is asked to do with the recording. It says the word silence
+# when there is no speech, so an empty clip comes back as a refusal instead of
+# an error.
+TRANSCRIBE_INSTRUCTION = (
+    "Write down exactly what is said in this recording, as one line of plain "
+    "text, with no commentary and no quotation marks. If there is no speech, "
+    "answer with the single word: silence"
+)
 
 
 class _Usage(BaseModel):
@@ -174,6 +183,29 @@ class GeminiProvider(LLMProvider):
             raise sent.failure
         return self._read_reply(sent.response, started, sent.attempts)
 
+    def transcribe(self, clip: bytes, mime: str) -> str:
+        """Return what was said in the recording, as one line of plain text.
+
+        Same key, same client, same retries as the chat calls: the audio travels
+        as an input_audio part of one user message.
+        """
+        self._require_key()
+        payload = self._audio_payload(clip, mime)
+
+        started = time.monotonic()
+        deadline = started + self._total_limit
+
+        with httpx.Client(transport=self._transport) as client:
+            sent = self._send_with_retries(
+                client, "/chat/completions", payload, deadline, stream=False
+            )
+
+        if sent.response is None:
+            self._log("transcribe failed", started, sent.attempts, status=sent.status)
+            assert sent.failure is not None
+            raise sent.failure
+        return self._read_reply(sent.response, started, sent.attempts)
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Return one embedding vector per text, in the same order.
 
@@ -297,6 +329,27 @@ class GeminiProvider(LLMProvider):
         return {
             "model": self._settings.model,
             "messages": [{"role": "user", "content": message}],
+            "temperature": 0.0,
+        }
+
+    def _audio_payload(self, clip: bytes, mime: str) -> dict[str, object]:
+        return {
+            "model": self._settings.model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": TRANSCRIBE_INSTRUCTION},
+                        {
+                            "type": "input_audio",
+                            "input_audio": {
+                                "data": base64.b64encode(clip).decode("ascii"),
+                                "format": mime.rsplit("/", 1)[-1].lower() or "wav",
+                            },
+                        },
+                    ],
+                }
+            ],
             "temperature": 0.0,
         }
 

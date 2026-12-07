@@ -60,6 +60,32 @@ class AskResponse(BaseModel):
     grounded: bool
 
 
+MAX_AUDIO_CHARS = 4_000_000
+
+
+class AskVoiceRequest(BaseModel):
+    """The body of POST /ask/voice: a recorded question, as base64 WAV."""
+
+    audio: str = Field(..., max_length=MAX_AUDIO_CHARS)
+    mime: str = Field("audio/wav", max_length=40)
+    user: str = Field(..., max_length=MAX_USER_CHARS)
+    k: int = Field(DEFAULT_K, ge=1, le=MAX_K)
+
+    @field_validator("user")
+    @classmethod
+    def user_must_not_be_blank(cls, value: str) -> str:
+        return _not_blank(value)
+
+
+class AskVoiceResponse(BaseModel):
+    """What a spoken question comes back with: what was heard, then the answer."""
+
+    transcript: str
+    answer: str
+    sources: list[Citation]
+    grounded: bool
+
+
 class DocumentsQuery(BaseModel):
     user: str = Field(..., max_length=MAX_USER_CHARS)
 
