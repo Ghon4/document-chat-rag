@@ -7,6 +7,7 @@ import 'package:python_ai_client/features/ask/domain/ask_models.dart';
 class FakeApi extends ChatApi {
   FakeApi({
     this.onAsk,
+    this.onVoice,
     this.onAskStream,
     this.onList,
     this.onProposals,
@@ -16,6 +17,9 @@ class FakeApi extends ChatApi {
   });
 
   Future<AskResponse> Function(AskRequest request)? onAsk;
+
+  /// Answers /ask/voice. A test that does not record never sets it.
+  Future<AskVoiceResponse> Function(AskVoiceRequest request)? onVoice;
 
   /// Answers /ask/stream with the given events. When it is not set, [onAsk]
   /// answers instead and is played back as the events the server would send.
@@ -27,6 +31,7 @@ class FakeApi extends ChatApi {
   Future<AgentProposal> Function(String id, String user)? onReject;
 
   final List<AskRequest> asked = [];
+  final List<AskVoiceRequest> voiced = [];
   final List<String> listed = [];
   final List<String> proposalsListed = [];
   final List<String> proposed = [];
@@ -37,6 +42,12 @@ class FakeApi extends ChatApi {
   Future<AskResponse> ask(AskRequest request) {
     asked.add(request);
     return onAsk!(request);
+  }
+
+  @override
+  Future<AskVoiceResponse> askVoice(AskVoiceRequest request) {
+    voiced.add(request);
+    return onVoice!(request);
   }
 
   @override

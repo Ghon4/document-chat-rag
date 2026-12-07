@@ -105,4 +105,69 @@ void main() {
       );
     });
   });
+
+  group('AskVoiceRequest', () {
+    test('carries the audio, mime and user', () {
+      const request = AskVoiceRequest(audio: 'AAAA', user: 'alice');
+
+      expect(request.toJson(), {
+        'audio': 'AAAA',
+        'mime': 'audio/wav',
+        'user': 'alice',
+      });
+    });
+
+    test('sends k only when it is set', () {
+      const request = AskVoiceRequest(audio: 'AAAA', user: 'alice', k: 4);
+
+      expect(request.toJson()['k'], 4);
+    });
+  });
+
+  group('AskVoiceResponse', () {
+    test('reads the transcript, the answer and the sources', () {
+      final reply = AskVoiceResponse.fromJson({
+        'transcript': 'What is a fixture?',
+        'answer': 'A fixture provides test data.',
+        'sources': [
+          {
+            'source': 'pytest-fixtures.md',
+            'chunk_index': 3,
+            'distance': 0.31,
+            'content': 'A fixture is a function that provides test data.',
+          },
+        ],
+        'grounded': true,
+      });
+
+      expect(reply.transcript, 'What is a fixture?');
+      expect(reply.answer, 'A fixture provides test data.');
+      expect(reply.sources.single.source, 'pytest-fixtures.md');
+      expect(reply.sources.single.chunkIndex, 3);
+      expect(reply.grounded, isTrue);
+    });
+
+    test('a refusal has no sources and is not grounded', () {
+      final reply = AskVoiceResponse.fromJson({
+        'transcript': 'What is the capital of Australia?',
+        'answer': 'I do not have that in the ingested documents.',
+        'sources': <Object>[],
+        'grounded': false,
+      });
+
+      expect(reply.sources, isEmpty);
+      expect(reply.grounded, isFalse);
+    });
+
+    test('a body without a transcript is rejected', () {
+      expect(
+        () => AskVoiceResponse.fromJson({
+          'answer': 'A fixture provides test data.',
+          'sources': <Object>[],
+          'grounded': true,
+        }),
+        throwsFormatException,
+      );
+    });
+  });
 }
