@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -8,6 +10,7 @@ import '../../../core/theme.dart';
 import '../../../core/widgets/chat_bubble.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/ask_repository.dart';
+import '../data/voice_recorder.dart';
 import '../domain/ask_models.dart';
 import 'answer_card.dart';
 
@@ -20,9 +23,15 @@ enum _AskState { idle, loading, streaming, answer, refusal, error }
 /// answer is finished. A question the documents do not cover ends in the
 /// refusal card, and a failure ends in an error with a retry.
 class AskScreen extends StatefulWidget {
-  const AskScreen({super.key, this.repository, this.user = apiUser});
+  const AskScreen({
+    super.key,
+    this.repository,
+    this.recorder,
+    this.user = apiUser,
+  });
 
   final AskRepository? repository;
+  final QuestionRecorder? recorder;
   final String user;
 
   @override
@@ -31,6 +40,7 @@ class AskScreen extends StatefulWidget {
 
 class _AskScreenState extends State<AskScreen> {
   late final AskRepository _repository = widget.repository ?? AskRepository();
+  late final QuestionRecorder _recorder = widget.recorder ?? DeviceRecorder();
   final TextEditingController _controller = TextEditingController();
 
   _AskState _state = _AskState.idle;
@@ -40,12 +50,83 @@ class _AskScreenState extends State<AskScreen> {
   String _text = '';
   List<Citation> _sources = const [];
   String? _error;
+  bool _recording = false;
+  String? _transcript;
 
   @override
   void dispose() {
     _subscription?.cancel();
     _controller.dispose();
+    _recorder.dispose();
     super.dispose();
+  }
+
+  /// Start recording, or stop and send what was recorded.
+  Future<void> _onMic() async {
+    if (_busy) return;
+    if (_recording) {
+      await _stopRecording();
+      return;
+    }
+    if (!await _recorder.hasPermission()) {
+      _showError('The microphone is not allowed. Turn it on in the device settings.');
+      return;
+    }
+    try {
+      await _recorder.start();
+    } catch (_) {
+      _showError('The microphone could not be started.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _recording = true;
+      _inputError = null;
+    });
+  }
+
+  Future<void> _stopRecording() async {
+    Uint8List? bytes;
+    try {
+      bytes = await _recorder.stop();
+    } catch (_) {
+      bytes = null;
+    }
+    if (!mounted) return;
+    setState(() => _recording = false);
+    if (bytes == null || bytes.isEmpty) {
+      _showError('Nothing was recorded. Try again.');
+      return;
+    }
+    await _askVoice(bytes);
+  }
+
+  /// Send the recording and show what was heard above the answer.
+  Future<void> _askVoice(Uint8List bytes) async {
+    setState(() {
+      _state = _AskState.loading;
+      _lastQuestion = '';
+      _transcript = null;
+      _inputError = null;
+      _text = '';
+      _sources = const [];
+      _error = null;
+    });
+    try {
+      final reply = await _repository.voice(
+        AskVoiceRequest(audio: base64Encode(bytes), user: widget.user),
+      );
+      if (!mounted) return;
+      setState(() {
+        _transcript = reply.transcript;
+        _lastQuestion = reply.transcript;
+        _text = reply.answer;
+        _sources = reply.sources;
+        _state = reply.grounded ? _AskState.answer : _AskState.refusal;
+      });
+    } on ChatApiException catch (error) {
+      _showError(error.message);
+    }
   }
 
   void _onSubmit() {
@@ -139,10 +220,31 @@ class _AskScreenState extends State<AskScreen> {
               onSubmitted: (_) => _onSubmit(),
             ),
             const SizedBox(height: AppSpacing.sm),
-            FilledButton(
-              onPressed: _busy ? null : _onSubmit,
-              child: const Text('Ask question'),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busy ? null : _onSubmit,
+                    child: const Text('Ask question'),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.filledTonal(
+                  key: const Key('mic-button'),
+                  onPressed: _busy ? null : _onMic,
+                  tooltip: _recording ? 'Stop recording' : 'Ask by voice',
+                  icon: Icon(_recording ? Icons.stop : Icons.mic),
+                ),
+              ],
             ),
+            if (_recording) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Recording. Tap the square when you are done.',
+                key: const Key('recording-line'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             Expanded(
               child: SingleChildScrollView(child: _buildResult(context)),
@@ -161,11 +263,20 @@ class _AskScreenState extends State<AskScreen> {
         hint: 'Try something like "What is a pytest fixture?".',
       );
     }
-    // Every other state starts with the question as a user bubble.
+    // Every other state starts with the question as a user bubble, and a
+    // spoken question also says what the model heard, above the answer.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ChatBubble.user(text: _lastQuestion),
+        if (_lastQuestion.isNotEmpty) ChatBubble.user(text: _lastQuestion),
+        if (_transcript != null && _transcript!.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Heard: $_transcript',
+            key: const Key('voice-transcript'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         _buildOutcome(),
       ],
