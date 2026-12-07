@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../../core/config.dart';
@@ -229,18 +228,13 @@ class _AskScreenState extends State<AskScreen> {
                     child: const Text('Ask question'),
                   ),
                 ),
-                // A browser cannot record WAV, which is what the endpoint takes,
-                // so the mic is not offered there until the clip is converted
-                // in the page.
-                if (!kIsWeb) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  IconButton.filledTonal(
-                    key: const Key('mic-button'),
-                    onPressed: _busy ? null : _onMic,
-                    tooltip: _recording ? 'Stop recording' : 'Ask by voice',
-                    icon: Icon(_recording ? Icons.stop : Icons.mic),
-                  ),
-                ],
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.filledTonal(
+                  key: const Key('mic-button'),
+                  onPressed: _busy ? null : _onMic,
+                  tooltip: _recording ? 'Stop recording' : 'Ask by voice',
+                  icon: Icon(_recording ? Icons.stop : Icons.mic),
+                ),
               ],
             ),
             if (_recording) ...[
