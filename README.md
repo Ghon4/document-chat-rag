@@ -8,6 +8,8 @@ Ask questions about a set of documents and get an answer built only from them, w
 
 The demo runs on free tiers, so the first question after a quiet spell waits about half a minute for the API to wake, and once the model's free daily quota is spent the app says it is rate limited instead of answering.
 
+The agent has a page of its own at [document-chat-rag-vnid.onrender.com](https://document-chat-rag-vnid.onrender.com/): type a goal, read the proposal, and see the refusal when the goal is out of bounds. Approving is closed there on purpose, so a visitor cannot make the account act. Both faces share one allowance, counted on the server: 5 questions per visitor every 10 minutes, 20 a day for one visitor, and 150 a day in total, refused with a plain message rather than an error page.
+
 [![tests](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml/badge.svg)](https://github.com/Ghon4/document-chat-rag/actions/workflows/tests.yml)
 
 Write-ups: [document chat](https://ghon4.github.io/ai-projects/work/document-chat-rag/), and the [bounded agent](https://ghon4.github.io/ai-projects/work/bounded-agent/) that proposes a GitHub issue from the same documents and creates it only after a person approves it.
