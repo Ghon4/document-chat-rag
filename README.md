@@ -19,7 +19,7 @@ The eval is 53 questions, every one scored in code: 32 have an answer in the doc
 - **53 of 53** questions passed every check that applies to them: refusal, citation and groundedness.
 - **21 of 21 refusals correct**: 12 near-miss questions that name the corpus but ask for something it does not cover, and 9 off-topic ones. None was answered.
 - **4.1 s mean and 18.4 s max** per question end to end, with the chat call at about 0.9 s and the embedding call at about 0.5 s (medians).
-- **1138 backend and 181 client tests**, no network in the default run.
+- **1142 backend and 181 client tests**, no network in the default run.
 
 [Run the eval](#run-the-eval) has the method, and `eval --check` is the gate: it fails a run when a question that used to pass stops passing.
 
@@ -50,7 +50,7 @@ On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed
 | rejected | Refused in the app, nothing sent |
 | refused | An out-of-bounds goal (a different repo) turned away with a 403, nothing sent |
 
-The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1138 backend tests and 181 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
+The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1142 backend tests and 181 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
 
 ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
 
