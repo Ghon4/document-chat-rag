@@ -54,13 +54,9 @@ The same limits are exercised automatically by the injection suite in docs/injec
 
 ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
 
-![Actions tab after the approved proposal was executed](docs/demo/03b-actions-tab-executed.png)
-
 ![Browser showing GitHub issue #2 created by the agent](docs/demo/04-github-issue-browser.png)
 
-![Actions tab after the proposal was rejected](docs/demo/06b-actions-tab-rejected.png)
-
-![Refusal card for an out-of-bounds goal](docs/demo/07-out-of-bounds-refusal.png)
+The screens and the run above are from a local backend on 3 and 4 December: the public demo runs without a GitHub repository or token configured, so the Actions flow is not available there.
 
 ## What it does
 
