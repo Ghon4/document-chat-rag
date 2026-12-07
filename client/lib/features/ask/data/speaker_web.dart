@@ -19,6 +19,12 @@ web.SpeechSynthesis? _findSynthesis() {
 
 bool speechSupported() => _synthesis != null;
 
+/// The answers are written in English, so the voice is asked for in English.
+///
+/// Left unset, the browser falls back to the device default, which on a phone
+/// set to Arabic reads the English answer in an Arabic accent.
+const String _speechLang = 'en-US';
+
 /// Says [text] and completes when the voice stops, so the button can show
 /// "Stop" for as long as the answer is being read.
 Future<void> speakText(String text) {
@@ -26,7 +32,7 @@ Future<void> speakText(String text) {
   if (synthesis == null) return Future<void>.value();
   // One answer at a time: a second press replaces the first.
   synthesis.cancel();
-  final utterance = web.SpeechSynthesisUtterance(text);
+  final utterance = web.SpeechSynthesisUtterance(text)..lang = _speechLang;
   final finished = Completer<void>();
   void finish(web.Event _) {
     if (!finished.isCompleted) finished.complete();
