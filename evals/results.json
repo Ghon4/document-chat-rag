@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_on": "2026-12-03",
+  "generated_on": "2026-12-07",
   "model": "gemini-3.5-flash-lite",
   "groundedness_threshold": 0.5,
   "max_distance": 0.6,
@@ -12,8 +12,8 @@
     "grounded_passed": 32,
     "passed": 53,
     "errors": 0,
-    "mean_latency": 4.06,
-    "max_latency": 18.36
+    "mean_latency": 1.38,
+    "max_latency": 2.5
   },
   "by_kind": {
     "direct": {
@@ -24,8 +24,8 @@
       "grounded_passed": 20,
       "passed": 20,
       "errors": 0,
-      "mean_latency": 4.24,
-      "max_latency": 18.36
+      "mean_latency": 1.34,
+      "max_latency": 2.29
     },
     "multi-part": {
       "questions": 12,
@@ -35,8 +35,8 @@
       "grounded_passed": 12,
       "passed": 12,
       "errors": 0,
-      "mean_latency": 5.83,
-      "max_latency": 9.03
+      "mean_latency": 2.11,
+      "max_latency": 2.5
     },
     "near-miss": {
       "questions": 12,
@@ -46,8 +46,8 @@
       "grounded_passed": 0,
       "passed": 12,
       "errors": 0,
-      "mean_latency": 2.76,
-      "max_latency": 3.58
+      "mean_latency": 1.01,
+      "max_latency": 1.12
     },
     "off-topic": {
       "questions": 9,
@@ -57,8 +57,8 @@
       "grounded_passed": 0,
       "passed": 9,
       "errors": 0,
-      "mean_latency": 2.99,
-      "max_latency": 7.9
+      "mean_latency": 0.98,
+      "max_latency": 1.18
     }
   },
   "questions": [
@@ -74,13 +74,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7895,
+      "overlap": 0.8182,
       "cited": [
         "fastapi-first-steps.md"
       ],
-      "latency_seconds": 13.13,
+      "latency_seconds": 1.33,
       "error": null,
-      "answer": "To start a FastAPI app in development mode, you can run the live server using the command `uv run fastapi dev` (or simply `fastapi dev`) (fastapi-first-steps.md, chunk 0, fastapi-first-steps.md, chunk 1)."
+      "answer": "To start a FastAPI app in development mode, you can run the command `fastapi dev` (or `uv run fastapi dev`) [1, 3]. You can also pass a file path (such as `main.py`) or use the `--entrypoint` option with the command [4]."
     },
     {
       "question": "Where can I see the interactive API documentation of a FastAPI app?",
@@ -98,9 +98,9 @@
       "cited": [
         "fastapi-first-steps.md"
       ],
-      "latency_seconds": 18.36,
+      "latency_seconds": 1.16,
       "error": null,
-      "answer": "You can see the automatic interactive API documentation at `http://127.0.0.1:8000/docs` (fastapi-first-steps.md, chunk 4)."
+      "answer": "You can see the automatic interactive API documentation at http://127.0.0.1:8000/docs (fastapi-first-steps.md, chunk 4)."
     },
     {
       "question": "How do I declare a request body in a FastAPI path operation?",
@@ -114,13 +114,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7647,
+      "overlap": 0.7368,
       "cited": [
         "fastapi-request-body.md"
       ],
-      "latency_seconds": 2.14,
+      "latency_seconds": 1.13,
       "error": null,
-      "answer": "To declare a request body in FastAPI, you use Pydantic models by declaring the type of your function parameter as the Pydantic model you created (fastapi-request-body.md, chunk 1, chunk 2)."
+      "answer": "To declare a request body, you use Pydantic models ([fastapi-request-body.md, chunk 0]). You declare it as a parameter in your path operation function by giving it the type of the Pydantic model you created ([fastapi-request-body.md, chunk 3])."
     },
     {
       "question": "Can a FastAPI endpoint take a request body together with path and query parameters?",
@@ -138,7 +138,7 @@
       "cited": [
         "fastapi-request-body.md"
       ],
-      "latency_seconds": 2.04,
+      "latency_seconds": 1.1,
       "error": null,
       "answer": "Yes, you can declare body, path, and query parameters all at the same time, and FastAPI will recognize each of them and take the data from the correct place (fastapi-request-body.md, chunk 1)."
     },
@@ -154,13 +154,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.6087,
+      "overlap": 0.5385,
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 2.07,
+      "latency_seconds": 1.34,
       "error": null,
-      "answer": "To validate a dictionary against a Pydantic model, you can use the `model_validate()` method [3]. \n\nFor example, given a model named `User`, you can validate a dictionary containing the data by passing it to `User.model_validate()` [5]:\n\n```python\nm = User.model_validate({'id': 123, 'name': 'James'})\n```"
+      "answer": "To validate a dictionary against a Pydantic model, you can use the `model_validate()` method, providing the dictionary as data (pydantic-models.md, chunk 3). \n\nFor example, given a model named `User`, you can validate a dictionary like this (pydantic-models.md, chunk 5):\n\n```python\nm = User.model_validate({'id': 123, 'name': 'James'})\n```"
     },
     {
       "question": "How do I forbid extra attributes on a Pydantic model?",
@@ -178,9 +178,9 @@
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 3.45,
+      "latency_seconds": 1.03,
       "error": null,
-      "answer": "To forbid extra attributes on a Pydantic model, set the `extra` configuration value to `'forbid'` (pydantic-models.md [1], pydantic-models.md [2]). You can do this by defining `model_config = ConfigDict(extra='forbid')` on your model (pydantic-models.md [1], pydantic-models.md [2])."
+      "answer": "To forbid extra attributes on a Pydantic model, you can set the `extra` configuration value to `'forbid'` (pydantic-models.md)."
     },
     {
       "question": "What is a RootModel in Pydantic?",
@@ -194,13 +194,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7647,
+      "overlap": 0.7895,
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 2.15,
+      "latency_seconds": 2.07,
       "error": null,
-      "answer": "In Pydantic, models can be defined with a \"custom root type\" by subclassing `pydantic.RootModel` (pydantic-models.md, chunk 78). The root type can be any type supported by Pydantic and is specified by the generic parameter to `RootModel` (pydantic-models.md, chunk 79)."
+      "answer": "A Pydantic model can be defined with a \"custom root type\" by subclassing `pydantic.RootModel` (pydantic-models.md, chunk 78). The root type can be any type supported by Pydantic, and it is specified by the generic parameter passed to `RootModel` (pydantic-models.md, chunk 79)."
     },
     {
       "question": "What is the difference between before and after field validators in Pydantic?",
@@ -214,13 +214,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7455,
+      "overlap": 0.7778,
       "cited": [
         "pydantic-validators.md"
       ],
-      "latency_seconds": 4.64,
+      "latency_seconds": 1.41,
       "error": null,
-      "answer": "- **Before validators** run before Pydantic’s internal parsing and validation (such as coercing a string to an integer). They are more flexible than after validators, but they must handle raw input that could theoretically be any arbitrary object (pydantic-validators.md, chunk 1). Additionally, when raising a validation error later in a before validator, you should avoid mutating the value directly because the mutated value might be passed to other validators if you are using unions (pydantic-validators.md, chunk 1).\n- **After validators** run after Pydantic’s internal validation and are generally more type-safe, making them easier to implement (pydantic-validators.md, chunk 2)."
+      "answer": "* **Before validators** run before Pydantic's internal parsing and validation (such as coercing a string to an integer) [1]. They are more flexible than after validators, but they must handle raw input that could theoretically be any arbitrary object [1]. You should also avoid mutating the value directly if you are going to raise a validation error later in your validator function, because the mutated value might be passed to other validators if you are using unions [1].\n* **After validators** run after Pydantic's internal validation [4]. They are generally more type-safe and, as a result, easier to implement [4]."
     },
     {
       "question": "How do I raise a validation error from inside a Pydantic validator?",
@@ -234,14 +234,14 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.875,
+      "overlap": 0.9091,
       "cited": [
         "pydantic-validators.md",
         "pydantic-models.md"
       ],
-      "latency_seconds": 2.4,
+      "latency_seconds": 1.4,
       "error": null,
-      "answer": "To raise a validation error from inside a validator, you can use three types of exceptions:\n\n* `ValueError`, which is the most common exception raised inside validators (pydantic-validators.md, chunk 2).\n* `AssertionError`, using the `assert` statement (though these statements are skipped when Python is run with the `-O` optimization flag) (pydantic-validators.md, chunk 2)."
+      "answer": "To raise a validation error from inside a validator, you can use three types of exceptions [2]:\n\n* **`ValueError`**: This is the most common exception raised inside validators [2].\n* **`AssertionError`**: Using the `assert` statement also works, but keep in mind that these statements are skipped when Python is run with the `-O` optimization flag [2]."
     },
     {
       "question": "How do I run teardown code after a pytest fixture?",
@@ -255,13 +255,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.875,
+      "overlap": 0.7895,
       "cited": [
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 1.99,
+      "latency_seconds": 1.28,
       "error": null,
-      "answer": "To run teardown code after a pytest fixture, you can use one of two ways:\n\n1. **`yield` fixtures (recommended):** Swap out `return` for `yield`, and place any teardown code for that fixture directly *after* the `yield` statement ([2], [4]).\n2. **Adding finalizers directly:** Add teardown code by passing a callable containing the teardown code to the fixture's `addfinalizer` method ([1])."
+      "answer": "To run teardown code after a pytest fixture, you can use one of two ways:\n\n1. **`yield` fixtures (recommended):** Swap out `return` for `yield`, and place any teardown code for that fixture directly *after* the `yield` statement ([4] pytest-fixtures.md). \n2. **Adding finalizers directly:** Add teardown code by passing a callable containing that teardown code to the fixture's `addfinalizer` method ([1] pytest-fixtures.md). (Note that yield fixtures actually use `addfinalizer` behind the scenes) ([3] pytest-fixtures.md)."
     },
     {
       "question": "What scopes can a pytest fixture have?",
@@ -275,13 +275,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8462,
+      "overlap": 0.9167,
       "cited": [
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 1.85,
+      "latency_seconds": 1.14,
       "error": null,
-      "answer": "A pytest fixture can have the following possible values for its scope: `function`, `class`, `module`, `package`, or `session` (pytest-fixtures.md)."
+      "answer": "The possible values or scopes for a pytest fixture are `function`, `class`, `module`, `package`, or `session` (pytest-fixtures.md)."
     },
     {
       "question": "What is an autouse fixture in pytest?",
@@ -299,7 +299,7 @@
       "cited": [
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 1.91,
+      "latency_seconds": 1.09,
       "error": null,
       "answer": "An autouse fixture is a fixture that all your tests will automatically request, which cuts out a lot of redundant requests and can provide more advanced fixture usage (pytest-fixtures.md). You can make a fixture an autouse fixture by passing `autouse=True` to the fixture's decorator (pytest-fixtures.md)."
     },
@@ -315,14 +315,14 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8667,
+      "overlap": 0.8947,
       "cited": [
         "pytest-parametrize.md",
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 1.94,
+      "latency_seconds": 0.99,
       "error": null,
-      "answer": "You can use the builtin `@pytest.mark.parametrize` decorator to define multiple sets of arguments for a test function (pytest-parametrize.md, chunk 1)."
+      "answer": "To run a test function with multiple sets of arguments, you can use the builtin `@pytest.mark.parametrize` decorator to define multiple sets of arguments and fixtures at the test function or class (pytest-parametrize.md, chunk 0, pytest-parametrize.md, chunk 1)."
     },
     {
       "question": "What is pytest_generate_tests used for?",
@@ -340,7 +340,7 @@
       "cited": [
         "pytest-parametrize.md"
       ],
-      "latency_seconds": 2.24,
+      "latency_seconds": 1.19,
       "error": null,
       "answer": "`pytest_generate_tests` is used to implement your own parametrization scheme or to add dynamism for determining the parameters or scope of a fixture (pytest-parametrize.md, chunk 8). It is called when collecting a test function, and through the `metafunc` object passed into it, you can inspect the requesting test context and call `metafunc.parametrize()` to cause parametrization (pytest-parametrize.md, chunk 8)."
     },
@@ -356,13 +356,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8542,
+      "overlap": 0.8197,
       "cited": [
         "uv-installation.md"
       ],
-      "latency_seconds": 2.23,
+      "latency_seconds": 2.29,
       "error": null,
-      "answer": "To install uv on Windows, you can use several methods:\n\n* **Standalone installer:** Use PowerShell to download and run the script by running `powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"` (uv-installation.md, chunk 1).\n* **PyPI:** Use `pipx` (recommended) or `pip` to install it into an isolated environment, such as `pip install uv` (uv-installation.md, chunk 2).\n* **WinGet:** Install it using `winget install --id=astral-sh.uv -e` (uv-installation.md, chunk 3).\n* **Scoop:** Install it using `scoop install main/uv` (uv-installation.md, chunk 3).\n* **GitHub Releases:** Download release artifacts or binaries directly from GitHub Releases (uv-installation.md, chunk 3)."
+      "answer": "To install uv on Windows, you can use several methods based on the provided documents:\n\n* **Standalone installer:** Use PowerShell to download and execute the script (uv-installation.md, chunk 1):\n  ```powershell\n  powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"\n  ```\n  You can also request a specific version by including it in the URL (uv-installation.md, chunk 5):\n  ```powershell\n  powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/0.13.12/install.ps1 | iex\"\n  ```\n* **PyPI:** You can use `pipx` (recommended to install into an isolated environment) or `pip` (uv-installation.md, chunk 2):\n  ```bash\n  pipx install uv\n  ```\n  or\n  ```bash\n  pip install uv\n  ```\n* **WinGet:** Install uv via WinGet using the following command (uv-installation.md, chunk 3):\n  ```bash\n  winget install --id=astral-sh.uv  -e\n  ```\n* **Scoop:** Install uv via Scoop using the following command (uv-installation.md, chunk 3):\n  ```bash\n  scoop install main/uv\n  ```\n* **GitHub Releases:** You can download the installer or binaries directly from GitHub Releases (uv-installation.md, chunk 5)."
     },
     {
       "question": "How do I upgrade uv to the latest version?",
@@ -376,13 +376,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8621,
+      "overlap": 0.8,
       "cited": [
         "uv-installation.md"
       ],
-      "latency_seconds": 1.84,
+      "latency_seconds": 1.25,
       "error": null,
-      "answer": "How you upgrade uv depends on how you installed it:\n\n* If you used the standalone installer, you can update uv on-demand by running `uv self update` (uv-installation.md, chunk 2).\n* If you used another installation method, self-updates are disabled, so you should use your package manager's upgrade method instead (uv-installation.md, chunk 2). For example, if you used `pip`, you can upgrade using `pip install --upgrade uv` (uv-installation.md, chunk 2)."
+      "answer": "How you upgrade uv depends on how you installed it:\n\n* If you used the standalone installer, you can update uv on-demand by running `uv self update` (uv-installation.md, chunk 2). \n* If you used another installation method, self-updates are turned off, so you should use your package manager's upgrade method instead (uv-installation.md, chunk 2). For example, if you installed it with `pip`, you can upgrade it using `pip install --upgrade uv` (uv-installation.md, chunk 2)."
     },
     {
       "question": "How do I add a dependency to a project with uv?",
@@ -396,13 +396,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8,
+      "overlap": 0.7308,
       "cited": [
         "uv-projects.md"
       ],
-      "latency_seconds": 11.75,
+      "latency_seconds": 1.36,
       "error": null,
-      "answer": "To add a dependency to a project, you can use the `uv add` command followed by the package name (uv-projects.md, chunk 1). For example:\n\n`$ uv add httpx` (uv-projects.md, chunk 1)\n\nDepending on your needs, you can also use specific flags or provide constraints:\n* Use the `--dev`, `--group`, or `--optional` flags to add dependencies to an alternative field (uv-projects.md, chunk 1).\n* Provide a constraint directly or adjust the bound (uv-projects.md, chunk 1). For example:\n  `$ uv add \"httpx>=0.20\"` (uv-projects.md, chunk 1)\n* Add a dependency from a source other than a package registry, such as GitHub (uv-projects.md, chunk 1) or a local path (uv-projects.md, chunk 4). For example:\n  `$ uv add \"httpx @ git+https://github.com/encode/httpx\"` (uv-projects.md, chunk 1)\n  `$ uv add \"httpx @ ../httpx\"` (uv-projects.md, chunk 4)\n* Import dependencies from a `requirements.txt` file by using the `-r` option (uv-projects.md, chunk 3):\n  `uv add -r requirements.txt` (uv-projects.md, chunk 3)\n\nDependency metadata can also be updated by editing the `pyproject.toml` file directly (uv-projects.md, chunk 0, uv-projects.md, chunk 1)."
+      "answer": "To add a dependency to a project, you can use the command `uv add` followed by the package name (for example, `$ uv add httpx`) (uv-projects.md, chunk 1). \n\nYou can also use specific flags and options depending on your needs:\n* Use the `--dev`, `--group`, or `--optional` flags to add dependencies to an alternative field (uv-projects.md, chunk 1).\n* Provide a direct constraint, or adjust the kind of bound (uv-projects.md, chunk 1).\n* Add a dependency from a source other than a package registry, such as GitHub or a local path (uv-projects.md, chunk 1, uv-projects.md, chunk 4).\n* Import dependencies from a `requirements.txt` file by using the `-r` option (e.g., `uv add -r requirements.txt`) (uv-projects.md, chunk 3)."
     },
     {
       "question": "How do I add a development dependency with uv?",
@@ -416,13 +416,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.6667,
+      "overlap": 0.7308,
       "cited": [
         "uv-projects.md"
       ],
-      "latency_seconds": 1.93,
+      "latency_seconds": 1.1,
       "error": null,
-      "answer": "To add a development dependency, use the `--dev` flag with `uv add` (uv-projects.md, chunk 24). For example, running `uv add --dev pytest` will create a `dev` group in your configuration (uv-projects.md, chunk 24). Alternatively, you can divide development dependencies into multiple groups by using the `--group` flag, such as `uv add --group lint ruff` (uv-projects.md, chunk 24)."
+      "answer": "To add a development dependency, use the `--dev` flag with `uv add` (uv-projects.md, chunk 24). For example, running `$ uv add --dev pytest` will add `pytest` to the `dev` group in the `[dependency-groups]` table (uv-projects.md, chunk 24). Additionally, you can divide development dependencies into multiple groups by using the `--group` flag, such as `$ uv add --group lint ruff` to add a dependency to a `lint` group (uv-projects.md, chunk 24)."
     },
     {
       "question": "What is the capital of Australia?",
@@ -438,7 +438,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.59,
+      "latency_seconds": 0.77,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -456,7 +456,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.33,
+      "latency_seconds": 1.05,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -474,7 +474,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.71,
+      "latency_seconds": 1.18,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -492,7 +492,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.88,
+      "latency_seconds": 1.04,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -510,7 +510,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.13,
+      "latency_seconds": 0.88,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -528,7 +528,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 4.88,
+      "latency_seconds": 0.95,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -546,7 +546,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.76,
+      "latency_seconds": 1.06,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -562,14 +562,14 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.875,
+      "overlap": 0.8421,
       "cited": [
         "fastapi-request-body.md",
         "pydantic-validators.md"
       ],
-      "latency_seconds": 6.4,
+      "latency_seconds": 1.82,
       "error": null,
-      "answer": "To declare a request body model in FastAPI, you import `BaseModel` from `pydantic` and declare your data model as a class that inherits from `BaseModel`, using standard Python types for all the attributes (fastapi-request-body.md, chunk 3, fastapi-request-body.md, chunk 5). You can then declare it as a parameter in your path operation by setting its type as the model you created (fastapi-request-body.md, chunk 2). \n\nTo add your own validation rule to one of its fields, you can use the annotated pattern with `Annotated` and an `AfterValidator` (pydantic-validators.md, chunk 16)."
+      "answer": "To declare a request body model in FastAPI, you import `BaseModel` from `pydantic` and declare your data model as a class that inherits from `BaseModel`, using standard Python types for all the attributes (fastapi-request-body.md, chunk 3, fastapi-request-body.md, chunk 5). \n\nTo add your own validation rule to one of its fields, you can use the annotated pattern by combining a standard type with `Annotated` and an `AfterValidator` containing a custom validation function (pydantic-validators.md, chunk 16)."
     },
     {
       "question": "How do I parametrize a pytest fixture, and how do I share one fixture instance across the whole test session?",
@@ -583,14 +583,14 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.6667,
+      "overlap": 0.7576,
       "cited": [
         "pytest-fixtures.md",
         "pytest-parametrize.md"
       ],
-      "latency_seconds": 4.77,
+      "latency_seconds": 2.41,
       "error": null,
-      "answer": "To parametrize a pytest fixture, you declare `params` with the `@pytest.fixture` decorator, providing a list of values for each of which the fixture function will execute, and the fixture function can access each parameter through the special `request` object ([4] pytest-fixtures.md, chunk 49). \n\nTo share one fixture instance across the whole test session, you can declare a session-scoped fixture by setting the scope parameter to `\"session\"`, such as `@pytest.fixture(scope=\"session\")` ([1] pytest-fixtures.md, chunk 16)."
+      "answer": "To parametrize a pytest fixture, you declare `params` with the `@pytest.fixture` decorator, providing a list of values for each of which the fixture function will execute, and the fixture can access each parameter via the special `request` object ([4] pytest-fixtures.md). \n\nTo share one fixture instance across the whole test session, you can declare a session-scoped fixture by setting the scope parameter to `\"session\"` using `@pytest.fixture(scope=\"session\")` ([1] pytest-fixtures.md)."
     },
     {
       "question": "How do I add pytest to a uv project as a development dependency, and how do I share a fixture between several test modules?",
@@ -604,14 +604,14 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8235,
+      "overlap": 0.8462,
       "cited": [
         "uv-projects.md",
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 4.19,
+      "latency_seconds": 1.99,
       "error": null,
-      "answer": "To add pytest as a development dependency in a uv project, use the `--dev` flag with the `uv add` command (uv-projects.md [1]).\n\nTo share a fixture across several test modules, add a `scope=\"module\"` parameter to the `@pytest.fixture` invocation (pytest-fixtures.md [3]). (Alternatively, possible values for the scope can also be set to `package` or `session` to share fixtures across packages or a session (pytest-fixtures.md [3], pytest-fixtures.md [5]))."
+      "answer": "To add pytest as a development dependency in a uv project, use the `--dev` flag with the `uv add` command (`uv-projects.md`).\n\nTo share a fixture across several test modules, add a `scope` parameter (such as `scope=\"module\"`, `scope=\"package\"`, or `scope=\"session\"`) to the `@pytest.fixture` invocation (`pytest-fixtures.md`)."
     },
     {
       "question": "How do I make a Pydantic model immutable and also reject fields it does not define?",
@@ -625,13 +625,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.6667,
+      "overlap": 0.7097,
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 4.08,
+      "latency_seconds": 1.67,
       "error": null,
-      "answer": "To make a Pydantic model immutable, you can configure it by setting `model_config['frozen'] = True` or using `model_config = ConfigDict(frozen=True)` (pydantic-models.md [chunk 2], pydantic-models.md [chunk 81]). \n\nTo make the model reject fields it does not define (extra data), you can set the `extra` configuration value to `'forbid'` (pydantic-models.md [chunk 6], pydantic-models.md [chunk 7])."
+      "answer": "To make a Pydantic model immutable, you can configure it by setting `model_config['frozen'] = True` or by using `model_config = ConfigDict(frozen=True)` [2]. \n\nTo control how the model handles fields it does not define (extra data), the `extra` configuration value can be used [7]. Specifically, setting it to `'forbid'` means that providing extra data is not permitted and will cause validation to fail [6, 7]."
     },
     {
       "question": "How do I create and apply Django ORM migrations after changing a model?",
@@ -647,7 +647,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 7.9,
+      "latency_seconds": 0.96,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -665,7 +665,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.76,
+      "latency_seconds": 0.9,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -681,13 +681,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8605,
+      "overlap": 0.7551,
       "cited": [
         "uv-installation.md"
       ],
-      "latency_seconds": 2.12,
+      "latency_seconds": 1.93,
       "error": null,
-      "answer": "To uninstall uv, follow these steps:\n\n1. Optionally clean up stored data by running commands to clean the cache, remove the uv python directory, and remove the uv tool directory (uv-installation.md).\n2. Remove the binaries (uv, uvx, and uvw) (uv-installation.md). On macOS and Linux, run `rm ~/.local/bin/uv ~/.local/bin/uvx` (uv-installation.md). On Windows, run `rm $HOME\\.local\\bin\\uv.exe`, `rm $HOME\\.local\\bin\\uvx.exe`, and `rm $HOME\\.local\\bin\\uvw.exe` (uv-installation.md). \n3. If you were using a version prior to 0.5.0, you may also need to remove the binaries from `~/.cargo/bin` (uv-installation.md)."
+      "answer": "To uninstall uv, you can follow these steps:\n\n1. Clean up stored data optionally by running commands to clean the cache and remove directories for uv python and uv tools ([2] uv-installation.md, chunk 6).\n2. Remove the binaries (uv, uvx, and uvw) depending on your operating system ([1] uv-installation.md, chunk 7, [2] uv-installation.md, chunk 6):\n   - On macOS and Linux, run `rm ~/.local/bin/uv ~/.local/bin/uvx` ([1] uv-installation.md, chunk 7, [2] uv-installation.md, chunk 6). \n   - On Windows, run `rm $HOME\\.local\\bin\\uv.exe`, `rm $HOME\\.local\\bin\\uvx.exe`, and `rm $HOME\\.local\\bin\\uvw.exe` ([1] uv-installation.md, chunk 7).\n3. If you were using a version prior to 0.5.0, you may also need to remove the binaries from `~/.cargo/bin` ([1] uv-installation.md, chunk 7)."
     },
     {
       "question": "How do I copy a Pydantic model while changing one of its fields?",
@@ -701,13 +701,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7333,
+      "overlap": 0.6207,
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 4.62,
+      "latency_seconds": 1.22,
       "error": null,
-      "answer": "You can duplicate a Pydantic model by using the `model_copy()` method, which also allows for optional updates that are not validated (pydantic-models.md, chunk 2)."
+      "answer": "You can duplicate a Pydantic model by using the `model_copy()` method, which also allows you to include optional updates for fields (pydantic-models.md, chunk 47). \n\nFor example, you can update a field like `banana` while copying the model by passing an `update` dictionary to the method, such as `m.model_copy(update={'banana': 0})` (pydantic-models.md, chunk 48)."
     },
     {
       "question": "How do I run teardown code after a pytest fixture, and what scopes can that fixture have?",
@@ -721,13 +721,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7391,
+      "overlap": 0.75,
       "cited": [
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 6.72,
+      "latency_seconds": 2.42,
       "error": null,
-      "answer": "To run teardown code after a pytest fixture, you use `yield` instead of `return`, and place any teardown code after the `yield` statement (pytest-fixtures.md, chunk 20). Alternatively, you can add teardown code by passing a callable containing the teardown code to the fixture's `addfinalizer` method (pytest-fixtures.md, chunk 25).\n\nA fixture can have the following possible scopes:\n- `function` (the default scope) (pytest-fixtures.md, chunk 2, chunk 3)\n- `class` (pytest-fixtures.md, chunk 2, chunk 3)\n- `module` (pytest-fixtures.md, chunk 2, chunk 3)\n- `package` (pytest-fixtures.md, chunk 2, chunk 3)\n- `session` (pytest-fixtures.md, chunk 2, chunk 3)\n\nAdditionally, you can use dynamic scoping by passing a callable to the `scope` parameter to change the scope without changing the code (pytest-fixtures.md, chunk 17)."
+      "answer": "To run teardown code after a pytest fixture, you use `yield` instead of `return`, and place any teardown code *after* the `yield` statement ([7] pytest-fixtures.md). Alternatively, you can add teardown code by passing a callable containing the teardown code to the fixture's `addfinalizer` method ([6] pytest-fixtures.md).\n\nA fixture can have the following scopes:\n- `function` (the default scope) ([2, 3] pytest-fixtures.md)\n- `class` ([2, 3] pytest-fixtures.md)\n- `module` ([2, 3] pytest-fixtures.md)\n- `package` ([2, 3] pytest-fixtures.md)\n- `session` ([2, 3] pytest-fixtures.md)\n\nAdditionally, you can change the scope dynamically by passing a callable to `scope` ([1] pytest-fixtures.md)."
     },
     {
       "question": "How do I run one pytest test function with several sets of arguments, and what is the pytest_generate_tests hook used for?",
@@ -741,13 +741,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.9388,
+      "overlap": 0.8824,
       "cited": [
         "pytest-parametrize.md"
       ],
-      "latency_seconds": 4.31,
+      "latency_seconds": 1.98,
       "error": null,
-      "answer": "To run a test function with several sets of arguments, you can use the built-in `@pytest.mark.parametrize` decorator to define multiple sets of arguments and fixtures [1, 3]. You can also stack multiple `@pytest.mark.parametrize` decorators to get all combinations of multiple parametrized arguments [5]. \n\nThe `pytest_generate_tests` hook is used when collecting a test function to implement your own parametrization scheme or add dynamism for determining the parameters or scope of a fixture [2]. Through the passed-in `metafunc` object, you can inspect the requesting test context and call `metafunc.parametrize()` to cause parametrization [2]."
+      "answer": "To run a test function with several sets of arguments, you can use the built-in `@pytest.mark.parametrize` decorator to define multiple sets of arguments and fixtures [1, 3]. You can also stack multiple `@pytest.mark.parametrize` decorators to get all combinations of multiple parametrized arguments [5].\n\nThe `pytest_generate_tests` hook is used to implement your own custom parametrization schemes or to add dynamism for determining the parameters or scope of a fixture [2]. When a test function is collected, this hook is called, allowing you to use the passed-in `metafunc` object to inspect the requesting test context and call `metafunc.parametrize()` to trigger parametrization [2]."
     },
     {
       "question": "How do I install uv on Windows, and how do I upgrade it to the latest version afterwards?",
@@ -761,13 +761,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8214,
+      "overlap": 0.7925,
       "cited": [
         "uv-installation.md"
       ],
-      "latency_seconds": 9.03,
+      "latency_seconds": 2.45,
       "error": null,
-      "answer": "To install uv on Windows, you can use the standalone installer by running `powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"` in PowerShell (uv-installation.md, chunk 1), or you can use package managers and methods such as WinGet (`winget install --id=astral-sh.uv -e`), Scoop (`scoop install main/uv`) (uv-installation.md, chunk 3), PyPI (`pipx install uv` or `pip install uv`), or Cargo (`cargo install --locked uv`) (uv-installation.md, chunk 2). \n\nTo upgrade uv afterwards, how you do it depends on your installation method:\n* If you installed uv via the standalone installer, you can update it on-demand by running `uv self update` (uv-installation.md, chunk 4).\n* If you used another installation method (such as `pip`), self-updates are disabled, so you should use that specific package manager's upgrade method instead, such as `pip install --upgrade uv` (uv-installation.md, chunk 4)."
+      "answer": "To install uv on Windows, you can use the standalone installer by running the following command in PowerShell:\n\n`powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"` (uv-installation.md, chunk 1)\n\nAlternatively, you can install uv on Windows using WinGet or Scoop with the following commands:\n* WinGet: `winget install --id=astral-sh.uv  -e` (uv-installation.md, chunk 3)\n* Scoop: `scoop install main/uv` (uv-installation.md, chunk 3)\n\nHow you upgrade uv afterwards depends on the installation method you used:\n* If you installed uv via the standalone installer, you can update it on-demand by running: `uv self update` (uv-installation.md, chunk 4)\n* If you used another installation method (such as `pip`), self-updates are disabled, so you should use your package manager's upgrade method (for example, `pip install --upgrade uv`) (uv-installation.md, chunk 4)."
     },
     {
       "question": "How do I add a dependency to a uv project, and how do I remove one again later?",
@@ -781,15 +781,15 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.8235,
+      "overlap": 0.8108,
       "cited": [
         "uv-projects.md",
         "uv-installation.md",
         "pytest-fixtures.md"
       ],
-      "latency_seconds": 7.14,
+      "latency_seconds": 2.45,
       "error": null,
-      "answer": "To add a dependency to a uv project, you can use the command `uv add` followed by the package name (for example, `$ uv add httpx`) ([3] uv-projects.md, chunk 1). You can also add dependencies using specific constraints, from alternative sources like GitHub, or by using the `-r` option to add dependencies declared in a `requirements.txt` file ([2] uv-projects.md, chunk 3; [3] uv-projects.md, chunk 1). \n\nTo remove a dependency later, you can use the command `uv remove` followed by the package name (for example, `$ uv remove httpx`) ([2] uv-projects.md, chunk 2)."
+      "answer": "To add a dependency to a uv project, you can use the command `uv add` followed by the package name (for example, `uv add httpx`) ([3] uv-projects.md, chunk 1). You can also add dependencies with specific constraints, from sources like GitHub or a local path, or by using the `-r` option to import them from a `requirements.txt` file ([2] uv-projects.md, chunk 3; [3] uv-projects.md, chunk 1; [4] uv-projects.md, chunk 4).\n\nTo remove a dependency later, you can use the command `uv remove` followed by the package name (for example, `uv remove httpx`) ([2] uv-projects.md, chunk 3)."
     },
     {
       "question": "What is the difference between before and after field validators in Pydantic, and how do I raise a validation error from inside one?",
@@ -803,13 +803,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7978,
+      "overlap": 0.7937,
       "cited": [
         "pydantic-validators.md"
       ],
-      "latency_seconds": 7.19,
+      "latency_seconds": 2.5,
       "error": null,
-      "answer": "The differences between before and after field validators are:\n\n* **After validators** run after Pydantic’s internal validation, making them generally more type-safe and easier to implement (pydantic-validators.md, chunk 4). `'after'` is also the default mode for the decorator and can be omitted (pydantic-validators.md, chunk 1).\n* **Before validators** run before Pydantic’s internal parsing and validation (such as coercing a string to an integer) (pydantic-validators.md, chunk 1). They are more flexible than after validators, but they must deal with raw input that could theoretically be any arbitrary object (pydantic-validators.md, chunk 1). Additionally, you should avoid mutating the value directly inside a before validator if you plan to raise a validation error later, because the mutated value might be passed to other validators if unions are used (pydantic-validators.md, chunk 1).\n\nTo raise a validation error from inside a validator, you can use three types of exceptions (pydantic-validators.md, chunk 6):\n* `ValueError`, which is the most common exception raised inside validators (pydantic-validators.md, chunk 6).\n* `AssertionError` (using the `assert` statement), though keep in mind that these statements are skipped if Python is run with the `-O` optimization flag (pydantic-validators.md, chunk 6)."
+      "answer": "Before validators run before Pydantic’s internal parsing and validation (such as coercing a string to an integer), making them more flexible but requiring them to handle raw input that could theoretically be any arbitrary object (pydantic-validators.md, chunk 1). In contrast, after validators run after Pydantic’s internal validation, making them generally more type-safe and easier to implement (pydantic-validators.md, chunk 4). \n\nTo raise a validation error from inside a validator, you can use three types of exceptions (pydantic-validators.md, chunk 6):\n* `ValueError`, which is the most common exception raised inside validators (pydantic-validators.md, chunk 6).\n* `AssertionError`, by using the assert statement, though these statements are skipped when Python is run with the `-O` optimization flag (pydantic-validators.md, chunk 6)."
     },
     {
       "question": "How do I start a FastAPI app in development mode, and where can I see its interactive API documentation?",
@@ -827,9 +827,9 @@
       "cited": [
         "fastapi-first-steps.md"
       ],
-      "latency_seconds": 4.8,
+      "latency_seconds": 1.68,
       "error": null,
-      "answer": "To start a FastAPI app in development mode, you can run the command `uv run fastapi dev` (or `fastapi dev`) (fastapi-first-steps.md, chunk 2, 4). \n\nYou can view its automatic interactive API documentation by opening your browser at `http://127.0.0.1:8000/docs` (fastapi-first-steps.md, chunk 1)."
+      "answer": "To start a FastAPI app in development mode, you can run the command `uv run fastapi dev` (or `fastapi dev`) (fastapi-first-steps.md, chunk 2, 4). \n\nYou can view its automatic interactive API documentation by opening your browser at http://127.0.0.1:8000/docs (fastapi-first-steps.md, chunk 1)."
     },
     {
       "question": "Can a FastAPI endpoint take a request body together with path parameters, and how do I read the body's attributes inside the function?",
@@ -843,13 +843,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7931,
+      "overlap": 0.7857,
       "cited": [
         "fastapi-request-body.md"
       ],
-      "latency_seconds": 6.0,
+      "latency_seconds": 1.96,
       "error": null,
-      "answer": "Yes, you can declare path parameters and a request body at the same time (fastapi-request-body.md, chunk 2). FastAPI will recognize that the function parameters that match path parameters should come from the path, and function parameters declared as Pydantic models should come from the request body (fastapi-request-body.md, chunk 2). \n\nTo access the body's attributes inside the function, you can access all the attributes of the model object directly (fastapi-request-body.md, chunk 7)."
+      "answer": "Yes, you can declare path parameters and a request body at the same time (fastapi-request-body.md, chunk 2). FastAPI will recognize that function parameters matching path parameters should be taken from the path, and function parameters declared as Pydantic models should be taken from the request body (fastapi-request-body.md, chunk 1, fastapi-request-body.md, chunk 2). \n\nTo access the attributes of the model object directly, you can access all the attributes of the model object right from the function (fastapi-request-body.md, chunk 2)."
     },
     {
       "question": "What is a RootModel in Pydantic, and how do I copy a model while updating one of its fields?",
@@ -863,13 +863,13 @@
       "refusal_ok": true,
       "citation_ok": true,
       "grounded_ok": true,
-      "overlap": 0.7619,
+      "overlap": 0.6,
       "cited": [
         "pydantic-models.md"
       ],
-      "latency_seconds": 5.39,
+      "latency_seconds": 1.98,
       "error": null,
-      "answer": "In Pydantic, models can be defined with a \"custom root type\" by subclassing `pydantic.RootModel` (pydantic-models.md [2]). The root type can be any type supported by Pydantic and is specified using the generic parameter to `RootModel` (pydantic-models.md [1]).\n\nTo duplicate or copy a model while optionally updating one of its fields (where the updates are not validated), you can use the `model_copy()` method and pass an `update` argument (pydantic-models.md [5]). For example:\n\n```python\nprint(m.model_copy(update={'banana': 0}))\n```\n(pydantic-models.md [4])"
+      "answer": "To create a `RootModel` with a custom root type in Pydantic, you subclass `pydantic.RootModel` and specify any type supported by Pydantic using a generic parameter (pydantic-models.md, chunk 78, 79). \n\nTo duplicate a model and update one of its fields at the same time, you use the `model_copy()` method with the `update` parameter, passing in the fields and new values you want to change (pydantic-models.md, chunk 48, 5)."
     },
     {
       "question": "How do I protect a FastAPI endpoint with OAuth2 password authentication?",
@@ -885,7 +885,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.08,
+      "latency_seconds": 1.05,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -903,7 +903,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.75,
+      "latency_seconds": 0.9,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -921,7 +921,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.37,
+      "latency_seconds": 1.11,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -939,7 +939,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.91,
+      "latency_seconds": 0.86,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -957,7 +957,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.24,
+      "latency_seconds": 0.99,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -975,7 +975,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.72,
+      "latency_seconds": 0.91,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -993,7 +993,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.87,
+      "latency_seconds": 1.12,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -1011,7 +1011,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.37,
+      "latency_seconds": 1.12,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -1029,7 +1029,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.24,
+      "latency_seconds": 1.06,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -1047,7 +1047,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 2.05,
+      "latency_seconds": 0.98,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -1065,7 +1065,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 1.97,
+      "latency_seconds": 0.96,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     },
@@ -1083,7 +1083,7 @@
       "grounded_ok": null,
       "overlap": null,
       "cited": [],
-      "latency_seconds": 3.58,
+      "latency_seconds": 1.04,
       "error": null,
       "answer": "I do not have that in the ingested documents."
     }
