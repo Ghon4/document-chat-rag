@@ -35,4 +35,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/docs', timeout=3)"]
 
 # Settings (LLM_API_KEY, DATABASE_URL, ...) arrive as environment variables; see docker-compose.yml.
-CMD ["uvicorn", "python_ai.demo:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "python_ai.main:app", "--host", "0.0.0.0", "--port", "8000"]
