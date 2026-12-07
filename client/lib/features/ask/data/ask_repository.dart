@@ -12,4 +12,7 @@ class AskRepository {
   Future<AskResponse> ask(AskRequest request) => _api.ask(request);
 
   Stream<AskStreamEvent> stream(AskRequest request) => _api.streamAsk(request);
+
+  Future<AskVoiceResponse> voice(AskVoiceRequest request) =>
+      _api.askVoice(request);
 }

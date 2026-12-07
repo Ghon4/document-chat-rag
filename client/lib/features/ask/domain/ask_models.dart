@@ -76,6 +76,60 @@ class AskResponse {
   final bool grounded;
 }
 
+/// The body of POST /ask/voice: the question as base64 WAV.
+class AskVoiceRequest {
+  const AskVoiceRequest({
+    required this.audio,
+    required this.user,
+    this.k,
+    this.mime = 'audio/wav',
+  });
+
+  final String audio;
+  final String user;
+  final int? k;
+  final String mime;
+
+  Map<String, Object> toJson() => {
+        'audio': audio,
+        'mime': mime,
+        'user': user,
+        'k': ?k,
+      };
+}
+
+/// What a spoken question comes back with: what was heard, then the answer.
+///
+/// A refusal is a normal answer here too: [transcript] is what the model heard,
+/// [grounded] is false and [sources] is empty.
+class AskVoiceResponse {
+  const AskVoiceResponse({
+    required this.transcript,
+    required this.answer,
+    required this.sources,
+    required this.grounded,
+  });
+
+  factory AskVoiceResponse.fromJson(Object? json) {
+    final map = _asMap(json, 'voice response');
+    final sources = map['sources'];
+    if (sources is! List) {
+      throw const FormatException('sources is not a list.');
+    }
+    return AskVoiceResponse(
+      transcript: _string(map, 'transcript'),
+      answer: _string(map, 'answer'),
+      sources: sources.map(Citation.fromJson).toList(),
+      grounded: _bool(map, 'grounded'),
+    );
+  }
+
+  final String transcript;
+  final String answer;
+  final List<Citation> sources;
+  final bool grounded;
+}
+
 /// One event from POST /ask/stream.
 ///
 /// A grounded answer is deltas, then one sources event, then done. A refusal

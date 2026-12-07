@@ -212,6 +212,28 @@ class ChatApi {
     }
   }
 
+  /// Sends [request] to POST /ask/voice and returns what was heard and the answer.
+  ///
+  /// Transcription and the answer both happen before the reply, so the timeout
+  /// is the same generous one /ask uses. Failures throw [ChatApiException].
+  Future<AskVoiceResponse> askVoice(AskVoiceRequest request) async {
+    try {
+      final response = await _dio.post<Object?>(
+        '/ask/voice',
+        data: request.toJson(),
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
+      );
+      return AskVoiceResponse.fromJson(response.data);
+    } on DioException catch (error) {
+      throw ChatApiException(
+        _describeDioError(error),
+        retryable: _isRetryable(error),
+      );
+    } on FormatException {
+      throw const ChatApiException('Unexpected response shape from server.');
+    }
+  }
+
   /// Sends [request] to POST /ask/stream and yields the answer as it arrives.
   ///
   /// The stream always ends with [AskStreamDone] or [AskStreamError]. Failures
