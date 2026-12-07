@@ -52,11 +52,15 @@ On 3 Dec 2026 the agent ran end to end against the live GitHub API. A goal typed
 
 The same limits are exercised automatically by the injection suite in docs/injection-tests.md: 1142 backend tests and 181 client tests. The default test run touches no network; the only networked runs are the demo itself and the database-marked tests, which are skipped by default.
 
-![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png)
+| Proposal waiting for a person | Out-of-bounds goal refused |
+| --- | --- |
+| ![Proposal detail screen with the proposal awaiting approval](docs/demo/02-proposal-detail-pending.png) | ![Actions tab showing the refusal card for an out-of-bounds goal](docs/demo/07-out-of-bounds-refusal.png) |
 
-![Browser showing GitHub issue #2 created by the agent](docs/demo/04-github-issue-browser.png)
+| Proposal rejected | The issue it would have created |
+| --- | --- |
+| ![Actions tab showing the proposal marked Rejected](docs/demo/06b-actions-tab-rejected.png) | ![Browser showing GitHub issue #2 created by the agent](docs/demo/04-github-issue-browser.png) |
 
-The screens and the run above are from a local backend on 3 and 4 December: the public demo runs without a GitHub repository or token configured, so the Actions flow is not available there.
+The proposal, refusal and reject screens are from the public demo on 7 December, where the agent is pointed at this repository: it proposes, refuses an out-of-bounds goal and rejects a proposal without any credential. Approve is the one step the demo cannot take, because creating the issue needs a GitHub token and the demo carries none. The issue screen and the run above came from the local runs on 3 and 4 December.
 
 ## What it does
 
