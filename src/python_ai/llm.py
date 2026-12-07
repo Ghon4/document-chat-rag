@@ -41,6 +41,14 @@ class LLMProvider(ABC):
     def complete(self, message: str) -> str:
         """Send one user message to the model and return its text reply."""
 
+    def transcribe(self, clip: bytes, mime: str) -> str:
+        """Return what was said in the recording, as plain text.
+
+        A provider that only chats leaves this alone, and the voice endpoint
+        answers 502 rather than pretending it heard something.
+        """
+        raise ProviderError("This provider cannot transcribe audio.")
+
     @abstractmethod
     def stream(self, message: str) -> Iterator[str]:
         """Send one user message and yield the reply in pieces, in order.

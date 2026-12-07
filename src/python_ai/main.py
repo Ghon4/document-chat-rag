@@ -37,6 +37,7 @@ from python_ai.policy import PolicyViolation
 from python_ai.providers.gemini import GeminiProvider
 from python_ai.proposals import PgProposalStore, ProposalNotFound, ProposalStore, StoredProposal
 from python_ai.retrieval import Retriever, retrieve_from_database
+from python_ai.voice import ClipError, read_clip
 from python_ai.search import Hit
 from python_ai.schemas import (
     AskRequest,
@@ -51,6 +52,8 @@ from python_ai.schemas import (
     ProposalsResponse,
     ProposalView,
     ProposeRequest,
+    AskVoiceRequest,
+    AskVoiceResponse,
 )
 from python_ai.settings import AgentEngine, load_settings
 
@@ -212,6 +215,57 @@ def ask(
         raise HTTPException(status_code=429, detail=str(exc)) from None
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+@app.post("/ask/voice", response_model=AskVoiceResponse)
+def ask_voice(
+    body: AskVoiceRequest,
+    provider: Annotated[LLMProvider, Depends(get_provider)],
+    retrieve: Annotated[Retriever, Depends(get_retriever)],
+) -> AskVoiceResponse:
+    """Answer a spoken question: check the clip, transcribe it, then answer it.
+
+    The transcript goes through the same search, the same 0.6 gate and the same
+    prompt as a typed question, so a spoken near-miss refuses exactly like a
+    typed one. A clip with nothing in it refuses before any model call.
+    """
+    try:
+        clip = read_clip(body.audio, body.mime)
+    except ClipError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    try:
+        transcript = provider.transcribe(clip.audio, clip.mime).strip()
+        if not transcript or transcript.rstrip(".").lower() == "silence":
+            logger.info("voice refused: nothing was said")
+            return AskVoiceResponse(transcript="", answer=REFUSAL, sources=[], grounded=False)
+        answer = answer_question(
+            transcript, body.user, body.k, retrieve=retrieve, provider=provider
+        )
+    except (MissingDatabaseUrl, DatabaseUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except psycopg.Error:
+        # The driver's message can name the host, so it stays in the log only.
+        logger.exception("ask failed while querying the document store")
+        raise HTTPException(
+            status_code=503,
+            detail="The document store could not be queried.",
+        ) from None
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from None
+    except ProviderRateLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+    return AskVoiceResponse(
+        transcript=transcript,
+        answer=answer.answer,
+        sources=answer.sources,
+        grounded=answer.grounded,
+    )
 
 
 @app.post("/ask/stream")
