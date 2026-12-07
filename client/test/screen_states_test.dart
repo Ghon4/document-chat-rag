@@ -207,7 +207,7 @@ void main() {
         find.descendant(
           of: empty,
           matching: find.text(
-            'Try something like "What is a pytest fixture?".',
+            'Try something like "What scopes can a pytest fixture have?".',
           ),
         ),
         findsOneWidget,
