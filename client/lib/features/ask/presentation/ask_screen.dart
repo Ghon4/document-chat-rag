@@ -260,7 +260,7 @@ class _AskScreenState extends State<AskScreen> {
       return const EmptyView(
         icon: Icons.question_answer_outlined,
         title: 'Ask a question about your documents.',
-        hint: 'Try something like "What is a pytest fixture?".',
+        hint: 'Try something like "What scopes can a pytest fixture have?".',
       );
     }
     // Every other state starts with the question as a user bubble, and a
