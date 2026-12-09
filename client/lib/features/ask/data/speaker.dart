@@ -1,4 +1,6 @@
-import 'speaker_io.dart' if (dart.library.js_interop) 'speaker_web.dart' as device;
+import 'speaker_io.dart'
+    if (dart.library.js_interop) 'speaker_web.dart'
+    as device;
 
 /// Reads an answer out loud with the voice the device already has.
 ///
@@ -11,7 +13,10 @@ abstract class Speaker {
   bool get supported;
 
   /// Say [text], and complete when it finishes or is stopped.
-  Future<void> speak(String text);
+  ///
+  /// [onStarted] is called when sound actually begins. Until then the speaker
+  /// is only getting ready, and the button should say so.
+  Future<void> speak(String text, {void Function()? onStarted});
 
   /// Stop whatever is being said now.
   Future<void> stop();
@@ -25,7 +30,10 @@ class DeviceSpeaker implements Speaker {
   bool get supported => device.speechSupported();
 
   @override
-  Future<void> speak(String text) => device.speakText(text);
+  Future<void> speak(String text, {void Function()? onStarted}) {
+    onStarted?.call();
+    return device.speakText(text);
+  }
 
   @override
   Future<void> stop() => device.stopSpeech();
