@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
+import '../data/server_speaker.dart';
 import '../data/speaker.dart';
 import '../domain/ask_models.dart';
 import 'source_chip.dart';
@@ -11,7 +12,8 @@ class AnswerCard extends StatelessWidget {
 
   final AskResponse response;
 
-  /// Given by a test. The card uses the device voice otherwise.
+  /// Given by a test. The card uses the speech model otherwise, with the
+  /// device voice behind it.
   final Speaker? speaker;
 
   @override
@@ -28,7 +30,7 @@ class AnswerCard extends StatelessWidget {
             if (response.answer.trim().isNotEmpty)
               _SpeakButton(
                 text: response.answer,
-                speaker: speaker ?? const DeviceSpeaker(),
+                speaker: speaker ?? ServerSpeaker(),
               ),
             if (response.sources.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
