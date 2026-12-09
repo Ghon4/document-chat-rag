@@ -60,7 +60,7 @@ def test_asks_for_audio_and_returns_a_wav() -> None:
     assert wav_seconds(audio) == pytest.approx(1.0)
     request = seen[0]
     assert ":generateContent" in str(request.url)
-    assert "gemini-2.5-flash-preview-tts" in str(request.url)
+    assert "gemini-3.8-flash-lite-tts" in str(request.url)
     assert request.headers["x-goog-api-key"] == "test-key"
     body = request.read().decode()
     assert '"responseModalities":["AUDIO"]' in body.replace(" ", "")
