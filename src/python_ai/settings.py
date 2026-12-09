@@ -9,6 +9,11 @@ DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_TIMEOUT_SECONDS = 20.0
+# The native Gemini endpoint, which is where speech output lives. The chat and
+# transcription calls use the OpenAI-compatible base URL above.
+DEFAULT_TTS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DEFAULT_TTS_VOICE = "Kore"
 
 # Which implementation runs POST /agent/propose: the LangGraph graph or the hand-written loop.
 AgentEngine = Literal["graph", "loop"]
@@ -31,6 +36,10 @@ class Settings:
     # GitHub client reads it, and it never appears in a repr, log or message.
     github_token: str | None = field(default=None, repr=False)
     agent_engine: AgentEngine = DEFAULT_AGENT_ENGINE
+    # Speech out: same key, its own endpoint and model.
+    tts_base_url: str = DEFAULT_TTS_BASE_URL
+    tts_model: str = DEFAULT_TTS_MODEL
+    tts_voice: str = DEFAULT_TTS_VOICE
 
 
 def _parse_engine(raw: str | None) -> AgentEngine:
@@ -74,6 +83,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         github_repo=_parse_repo(env.get("GITHUB_REPO")),
         github_token=(env.get("GITHUB_TOKEN") or "").strip() or None,
         agent_engine=_parse_engine(env.get("AGENT_ENGINE")),
+        tts_base_url=(env.get("TTS_BASE_URL") or "").strip() or DEFAULT_TTS_BASE_URL,
+        tts_model=(env.get("TTS_MODEL") or "").strip() or DEFAULT_TTS_MODEL,
+        tts_voice=(env.get("TTS_VOICE") or "").strip() or DEFAULT_TTS_VOICE,
     )
 
 
