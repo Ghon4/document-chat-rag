@@ -17,14 +17,13 @@ class _StubAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async =>
-      ResponseBody.fromBytes(
-        body,
-        status,
-        headers: {
-          'content-type': ['audio/wav'],
-        },
-      );
+  ) async => ResponseBody.fromBytes(
+    body,
+    status,
+    headers: {
+      'content-type': ['audio/wav'],
+    },
+  );
 
   @override
   void close({bool force = false}) {}
@@ -39,7 +38,8 @@ class _RecordingSpeaker implements Speaker {
   bool get supported => true;
 
   @override
-  Future<void> speak(String text) async {
+  Future<void> speak(String text, {void Function()? onStarted}) async {
+    onStarted?.call();
     spoken += 1;
     texts.add(text);
   }
@@ -54,13 +54,13 @@ ServerSpeaker _speaker({
   required int status,
   required List<int> body,
   required _RecordingSpeaker fallback,
-  Future<bool> Function(Uint8List)? play,
+  Future<bool> Function(Uint8List, void Function()?)? play,
 }) {
   return ServerSpeaker(
     dio: Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = _StubAdapter(status, body),
     fallback: fallback,
-    play: play ?? (bytes) async => true,
+    play: play ?? (bytes, _) async => true,
     stopPlayback: () async {},
   );
 }
@@ -73,7 +73,7 @@ void main() {
       status: 200,
       body: [82, 73, 70, 70],
       fallback: fallback,
-      play: (bytes) async {
+      play: (bytes, _) async {
         played.add(bytes);
         return true;
       },
@@ -109,7 +109,7 @@ void main() {
       status: 200,
       body: [1, 2, 3],
       fallback: fallback,
-      play: (bytes) async => false,
+      play: (bytes, _) async => false,
     );
 
     await speaker.speak('Read this.');
@@ -117,20 +117,23 @@ void main() {
     expect(fallback.spoken, 1);
   });
 
-  test('a thrown request still falls back instead of failing the button', () async {
-    final fallback = _RecordingSpeaker();
-    final speaker = ServerSpeaker(
-      dio: Dio(BaseOptions(baseUrl: 'http://test'))
-        ..httpClientAdapter = _StubAdapter(500, []),
-      fallback: fallback,
-      play: (bytes) async => true,
-      stopPlayback: () async {},
-    );
+  test(
+    'a thrown request still falls back instead of failing the button',
+    () async {
+      final fallback = _RecordingSpeaker();
+      final speaker = ServerSpeaker(
+        dio: Dio(BaseOptions(baseUrl: 'http://test'))
+          ..httpClientAdapter = _StubAdapter(500, []),
+        fallback: fallback,
+        play: (bytes, _) async => true,
+        stopPlayback: () async {},
+      );
 
-    await speaker.speak('Read this.');
+      await speaker.speak('Read this.');
 
-    expect(fallback.spoken, 1);
-  });
+      expect(fallback.spoken, 1);
+    },
+  );
 
   test('stop stops both voices', () async {
     final fallback = _RecordingSpeaker();
@@ -139,7 +142,7 @@ void main() {
       dio: Dio(BaseOptions(baseUrl: 'http://test'))
         ..httpClientAdapter = _StubAdapter(200, [1]),
       fallback: fallback,
-      play: (bytes) async => true,
+      play: (bytes, _) async => true,
       stopPlayback: () async => stoppedPlayback += 1,
     );
 
@@ -148,4 +151,66 @@ void main() {
     expect(stoppedPlayback, 1);
     expect(fallback.stopped, 1);
   });
+
+  test('reports that sound started only when playback begins', () async {
+    final fallback = _RecordingSpeaker();
+    final events = <String>[];
+    final speaker = _speaker(
+      status: 200,
+      body: [1, 2, 3],
+      fallback: fallback,
+      play: (bytes, onStart) async {
+        events.add('play');
+        onStart?.call();
+        return true;
+      },
+    );
+
+    await speaker.speak('Read this.', onStarted: () => events.add('started'));
+
+    expect(events, ['play', 'started']);
+  });
+
+  test(
+    'a failed fetch reports started once, when the device voice begins',
+    () async {
+      final fallback = _RecordingSpeaker();
+      final speaker = _speaker(status: 503, body: [], fallback: fallback);
+      var started = 0;
+
+      await speaker.speak('Read this.', onStarted: () => started += 1);
+
+      expect(started, 1);
+      expect(fallback.spoken, 1);
+    },
+  );
+
+  test(
+    'stopping while the audio is being made plays and says nothing',
+    () async {
+      final fallback = _RecordingSpeaker();
+      var played = 0;
+      var started = 0;
+      final speaker = _speaker(
+        status: 200,
+        body: [1, 2, 3],
+        fallback: fallback,
+        play: (bytes, onStart) async {
+          played += 1;
+          return true;
+        },
+      );
+
+      final pending = speaker.speak(
+        'Read this.',
+        onStarted: () => started += 1,
+      );
+      await speaker.stop();
+      await pending;
+
+      expect(played, 0);
+      expect(started, 0);
+      expect(fallback.spoken, 0);
+    },
+  );
 }
