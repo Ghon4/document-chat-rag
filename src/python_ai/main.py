@@ -7,10 +7,15 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
 from python_ai.agent import StepLimitReached, run_agent
-from python_ai.agent_graph import ClientFactory, ToolFailure, run_agent_graph, stdio_client_factory
+from python_ai.agent_graph import (
+    ClientFactory,
+    ToolFailure,
+    run_agent_graph,
+    stdio_client_factory,
+)
 from python_ai.approval import (
     ExecutionFailed,
     ProposalConflict,
@@ -19,7 +24,13 @@ from python_ai.approval import (
     record_refusal,
     reject_proposal,
 )
-from python_ai.ask import REFUSAL, answer_question, build_prompt, citations, prepare_question
+from python_ai.ask import (
+    REFUSAL,
+    answer_question,
+    build_prompt,
+    citations,
+    prepare_question,
+)
 from python_ai.audit import AuditLog, PgAuditLog
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl, load_db_settings
 from python_ai.db import connect as connect_database
@@ -34,14 +45,20 @@ from python_ai.llm import (
     validate_reply,
 )
 from python_ai.policy import PolicyViolation
+from python_ai.proposals import (
+    PgProposalStore,
+    ProposalNotFound,
+    ProposalStore,
+    StoredProposal,
+)
 from python_ai.providers.gemini import GeminiProvider
-from python_ai.proposals import PgProposalStore, ProposalNotFound, ProposalStore, StoredProposal
+from python_ai.providers.gemini_speech import GeminiSpeaker
 from python_ai.retrieval import Retriever, retrieve_from_database
-from python_ai.voice import ClipError, read_clip
-from python_ai.search import Hit
 from python_ai.schemas import (
     AskRequest,
     AskResponse,
+    AskVoiceRequest,
+    AskVoiceResponse,
     ChatRequest,
     ChatResponse,
     DecisionRequest,
@@ -52,10 +69,12 @@ from python_ai.schemas import (
     ProposalsResponse,
     ProposalView,
     ProposeRequest,
-    AskVoiceRequest,
-    AskVoiceResponse,
+    SpeakRequest,
 )
+from python_ai.search import Hit
 from python_ai.settings import AgentEngine, load_settings
+from python_ai.speech import Speaker
+from python_ai.voice import ClipError, read_clip
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -77,6 +96,10 @@ def root() -> RedirectResponse:
 
 def get_provider() -> LLMProvider:
     return GeminiProvider(load_settings())
+
+
+def get_speaker() -> Speaker:
+    return GeminiSpeaker(load_settings())
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -265,6 +288,38 @@ def ask_voice(
         answer=answer.answer,
         sources=answer.sources,
         grounded=answer.grounded,
+    )
+
+
+@app.post(
+    "/ask/speak",
+    responses={200: {"content": {"audio/wav": {}}, "description": "The text read out, as WAV audio"}},
+)
+def ask_speak(
+    body: SpeakRequest,
+    speaker: Annotated[Speaker, Depends(get_speaker)],
+) -> Response:
+    """Read an answer out loud with the speech model.
+
+    The client plays these bytes. When this endpoint fails for any reason the
+    client falls back to the device's own voice, so a refusal here is quiet
+    rather than a dead button.
+    """
+    try:
+        audio = speaker.speak(body.text, body.voice)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from None
+    except ProviderRateLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
     )
 
 
