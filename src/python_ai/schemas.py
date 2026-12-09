@@ -61,6 +61,9 @@ class AskResponse(BaseModel):
 
 
 MAX_AUDIO_CHARS = 4_000_000
+# Speech out: a spoken answer, which is capped well below the text reply limit.
+MAX_SPEAK_CHARS = 4000
+MAX_VOICE_CHARS = 40
 
 
 class AskVoiceRequest(BaseModel):
@@ -84,6 +87,18 @@ class AskVoiceResponse(BaseModel):
     answer: str
     sources: list[Citation]
     grounded: bool
+
+
+class SpeakRequest(BaseModel):
+    """The body of POST /ask/speak: the text to read out."""
+
+    text: str = Field(..., max_length=MAX_SPEAK_CHARS)
+    voice: str | None = Field(None, max_length=MAX_VOICE_CHARS)
+
+    @field_validator("text")
+    @classmethod
+    def text_must_not_be_blank(cls, value: str) -> str:
+        return _not_blank(value)
 
 
 class DocumentsQuery(BaseModel):
