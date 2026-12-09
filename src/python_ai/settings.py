@@ -12,7 +12,7 @@ DEFAULT_TIMEOUT_SECONDS = 20.0
 # The native Gemini endpoint, which is where speech output lives. The chat and
 # transcription calls use the OpenAI-compatible base URL above.
 DEFAULT_TTS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 DEFAULT_TTS_VOICE = "Kore"
 
 # Which implementation runs POST /agent/propose: the LangGraph graph or the hand-written loop.
