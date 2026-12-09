@@ -69,6 +69,7 @@ The proposal, refusal and reject screens are from the public demo on 7 December,
 - `POST /chat` and `POST /chat/stream` (server-sent events): plain chat with the model. Blank and oversized messages (over 2000 characters) are rejected with 422.
 - `POST /ask`: answers only from retrieved chunks, returns the chunks it used as `sources`, and refuses (`grounded: false`, no model call) when nothing close enough is found.
 - `POST /ask/stream`: the same grounded answer as server-sent events. A question the documents do not cover comes back as one `refusal` event with no model call; otherwise the answer arrives as `delta` events, then one `sources` event, then `done`. When the model provider is rate limiting, the search step answers 429 instead of 502, and a failure after the answer started is an `error` event.
+- `POST /ask/speak`: turns a piece of text into spoken audio (a WAV) with Gemini's speech model, so the app can read an answer out loud. 503 when no key is set, 429 when the free tier is rate limiting, 504 on a timeout, 502 for anything else; the app then falls back to the device voice.
 - `GET /documents`: the files stored for a user, with chunk counts.
 - Per-user isolation: every chunk has an owner, and every query filters on it. A user never sees another user's documents.
 - Command line tools to create the table, ingest the corpus, search it, and run a scored eval.
@@ -126,6 +127,8 @@ uv sync
 | `DATABASE_URL` | yes | Your Neon connection string, in the form `postgresql://user:password@host/dbname?sslmode=require` |
 | `LLM_BASE_URL` | no | OpenAI-compatible endpoint. Default: `https://generativelanguage.googleapis.com/v1beta/openai` |
 | `LLM_MODEL` | no | Chat model for `/chat`, `/chat/stream` and `/ask`. `.env.example` sets `gemini-3.5-flash-lite`, which matches the committed eval report. Unset or blank falls back to `gemini-3.1-flash-lite` |
+| `TTS_MODEL` | no | Speech model for `/ask/speak`. Default: `gemini-3.8-flash-lite-tts`, which is on the free tier. See "Speak an answer" below for why it is not the 2.5 preview |
+| `TTS_VOICE` | no | Voice for `/ask/speak`. Default: `Kore` |
 | `LLM_EMBEDDING_MODEL` | no | Embedding model. Default: `gemini-embedding-001` |
 | `LLM_TIMEOUT_SECONDS` | no | Longest wait for one model attempt. Default: 20 |
 | `GITHUB_REPO` | no | The one repository the agent may propose an issue for, as `owner/name`. Without it the agent endpoints answer 503 |
@@ -241,6 +244,16 @@ A refusal is a single `refusal` event and the stream ends there: no deltas, no s
 ```json
 { "documents": [{ "source": "pytest-fixtures.md", "chunks": 6 }] }
 ```
+
+### Speak an answer
+
+`POST /ask/speak` takes `{ "text": "..." }` and returns `audio/wav` (24 kHz, mono, 16-bit), never cached. The Flutter app calls it when you press Speak under an answer. It sends only the first one or two sentences with the citations taken out, so the voice does not read "chunk 11, bracket 3" and the wait stays short. The card still shows the whole answer. While the audio is being made the button says Preparing, and it says Stop only once sound has started.
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask/speak -H "Content-Type: application/json" -d '{"text": "A fixture is a function that provides test data."}' -o answer.wav
+```
+
+The speech model matters more than the text length. On the live free instance, one 115 character line took about 15 s on `gemini-2.5-flash-preview-tts` and about 3.5 s on `gemini-3.8-flash-lite-tts`, so the second is the default. That is one line and one run each, not a benchmark. The lite model is the cheaper one and may sound a little less expressive. To go back, set `TTS_MODEL=gemini-2.5-flash-preview-tts`; no code change is needed. Both are marked free of charge on Google's pricing page for the free tier, which also rate limits speech hard: a few requests in a minute can return 429.
 
 ## Run the eval
 
