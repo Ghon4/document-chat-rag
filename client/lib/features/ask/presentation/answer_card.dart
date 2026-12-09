@@ -4,6 +4,7 @@ import '../../../core/theme.dart';
 import '../data/server_speaker.dart';
 import '../data/speaker.dart';
 import '../domain/ask_models.dart';
+import '../domain/spoken_text.dart';
 import 'source_chip.dart';
 
 /// A grounded answer: the answer text, then the sources it came from.
@@ -27,9 +28,9 @@ class AnswerCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(response.answer, style: textTheme.bodyLarge),
-            if (response.answer.trim().isNotEmpty)
+            if (spokenExcerpt(response.answer).isNotEmpty)
               _SpeakButton(
-                text: response.answer,
+                text: spokenExcerpt(response.answer),
                 speaker: speaker ?? ServerSpeaker(),
               ),
             if (response.sources.isNotEmpty) ...[
@@ -59,26 +60,40 @@ class _SpeakButton extends StatefulWidget {
   State<_SpeakButton> createState() => _SpeakButtonState();
 }
 
+enum _Phase { idle, preparing, playing }
+
 class _SpeakButtonState extends State<_SpeakButton> {
-  bool _speaking = false;
+  _Phase _phase = _Phase.idle;
+  int _press = 0;
 
   @override
   void dispose() {
-    if (_speaking) widget.speaker.stop();
+    if (_phase != _Phase.idle) widget.speaker.stop();
     super.dispose();
   }
 
+  void _set(_Phase phase) {
+    if (mounted) setState(() => _phase = phase);
+  }
+
   Future<void> _toggle() async {
-    if (_speaking) {
+    if (_phase != _Phase.idle) {
+      _press += 1;
       await widget.speaker.stop();
-      if (mounted) setState(() => _speaking = false);
+      _set(_Phase.idle);
       return;
     }
-    setState(() => _speaking = true);
+    final press = ++_press;
+    _set(_Phase.preparing);
     try {
-      await widget.speaker.speak(widget.text);
+      await widget.speaker.speak(
+        widget.text,
+        onStarted: () {
+          if (press == _press) _set(_Phase.playing);
+        },
+      );
     } finally {
-      if (mounted) setState(() => _speaking = false);
+      if (press == _press) _set(_Phase.idle);
     }
   }
 
@@ -90,10 +105,22 @@ class _SpeakButtonState extends State<_SpeakButton> {
       child: TextButton.icon(
         key: const Key('speak-answer'),
         onPressed: _toggle,
-        icon: Icon(
-          _speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
-        ),
-        label: Text(_speaking ? 'Stop' : 'Speak'),
+        icon: switch (_phase) {
+          _Phase.idle => const Icon(Icons.volume_up_outlined),
+          _Phase.preparing => const SizedBox(
+            key: Key('speak-preparing'),
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          _Phase.playing => const Icon(Icons.stop_circle_outlined),
+        },
+        label: Text(switch (_phase) {
+          _Phase.idle => 'Speak',
+          _Phase.preparing => 'Preparing',
+          _Phase.playing => 'Stop',
+        }),
+        // Preparing can still be cancelled by pressing again.
       ),
     );
   }
