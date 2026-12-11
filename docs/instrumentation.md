@@ -46,3 +46,14 @@ curl -s localhost:8000/agent/propose \
 
 The spans appear in Sentry under Explore → Agents, and in the project's Traces
 view.
+
+## The regression check
+
+`scripts/agent_regression.py` runs a list of goals through `POST /agent/propose`
+and exits non-zero if any of them answers 502. It exists because the traces
+showed two runs in twenty-one failing that way, on a reply the model could not
+read, with nothing to retry it. Run it against the real model and database:
+
+```bash
+python scripts/agent_regression.py --limit 20
+```
