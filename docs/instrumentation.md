@@ -51,7 +51,7 @@ view.
 
 `scripts/agent_regression.py` runs a list of goals through `POST /agent/propose`
 and exits non-zero if any of them answers 502. It exists because the traces
-showed two runs in twenty-one failing that way, on a reply the model could not
+showed one run in ten failing that way, on a reply the model could not
 read, with nothing to retry it. Run it against the real model and database:
 
 ```bash

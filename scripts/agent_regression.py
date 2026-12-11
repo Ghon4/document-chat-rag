@@ -1,6 +1,6 @@
 """Run the agent over a list of goals and fail if any run does not finish.
 
-This is the check that came out of a trace: two runs in twenty-one answered 502
+This is the check that came out of a trace: one run in ten answered 502
 because the model's reply could not be read, and nothing retried. The agent now
 retries once, so the same goals should all come back with a proposal. If one
 comes back 502 again, this script exits non-zero.
