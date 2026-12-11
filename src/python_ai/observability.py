@@ -28,6 +28,8 @@ AGENT_NAME = "document-chat-rag agent"
 PROVIDER_NAME = "google"
 
 DEFAULT_TRACES_SAMPLE_RATE = 1.0
+# How much of an unreadable reply is kept on the retry span.
+MAX_RETRY_REPLY_CHARS = 2000
 DEFAULT_ENVIRONMENT = "development"
 
 
@@ -112,6 +114,28 @@ def tool_attributes(name: str, description: str, args: Mapping[str, Any]) -> dic
         "gen_ai.tool.description": description,
         "gen_ai.tool.call.arguments": json.dumps(dict(args)),
     }
+
+
+@contextmanager
+def retry_span(reply: str, error: str) -> Iterator[Any]:
+    """A span around the one retry after an unreadable reply.
+
+    It is what makes the retry readable in the waterfall: the failed model call
+    ends, this span opens carrying what the model sent and what was wrong with
+    it, and the second model call runs inside it.
+    """
+    with sentry_sdk.start_span(
+        name="parse error: reply was not a turn",
+        attributes={
+            "sentry.op": "gen_ai.retry",
+            "gen_ai.operation.name": "retry",
+            "gen_ai.agent.name": AGENT_NAME,
+            "gen_ai.retry.reason": "unreadable_reply",
+            "gen_ai.retry.error": error,
+            "gen_ai.retry.reply": reply[:MAX_RETRY_REPLY_CHARS],
+        },
+    ) as span:
+        yield span
 
 
 @contextmanager

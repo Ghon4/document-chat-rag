@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from python_ai import observability
 from python_ai.llm import LLMProvider, ProviderError, validate_reply
 from python_ai.policy import ALLOWED_ACTION, check_proposal
 from python_ai.retrieval import Retriever
@@ -103,10 +104,13 @@ def complete_turn(provider: LLMProvider, prompt: str) -> ToolCall | FinalProposa
     reply = provider.complete(prompt)
     try:
         return parse_turn(reply)
-    except ProviderError:
+    except ProviderError as exc:
         logger.warning("agent retrying after an unreadable turn from the model")
-        echo = reply[:MAX_RETRY_ECHO_CHARS]
-        return parse_turn(provider.complete(prompt + RETRY_NOTE + echo))
+        # The retry is its own span, so a trace reads model call, parse error,
+        # retry, and the model call that follows.
+        with observability.retry_span(reply, str(exc)):
+            echo = reply[:MAX_RETRY_ECHO_CHARS]
+            return parse_turn(provider.complete(prompt + RETRY_NOTE + echo))
 
 
 def build_prompt(goal: str, repo: str, tools: Sequence[ToolSpec], trace: list[TraceStep]) -> str:
