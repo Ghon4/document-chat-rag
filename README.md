@@ -73,6 +73,7 @@ The proposal, refusal and reject screens are from the public demo on 7 December,
 - `GET /documents`: the files stored for a user, with chunk counts.
 - Per-user isolation: every chunk has an owner, and every query filters on it. A user never sees another user's documents.
 - Command line tools to create the table, ingest the corpus, search it, and run a scored eval.
+- Sentry agent tracing: every model call and every tool call is a span with its token counts, and the DSN is optional. [docs/instrumentation.md](docs/instrumentation.md) has the setup.
 - Every model call has a timeout and a bounded retry, and logs its latency and token counts.
 
 ## Architecture
