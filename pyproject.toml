@@ -10,6 +10,7 @@ dependencies = [
     "langgraph>=1.2.25",
     "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
+    "sentry-sdk>=3.0",
     "uvicorn[standard]>=0.40.0",
 ]
 
