@@ -1,0 +1,20 @@
+Add a health check endpoint that reports the database version
+Document why the ask endpoint refuses before calling the model
+Add a test that a proposal for another repository is refused with 403
+Add token counts to the agent trace so cost per run is visible
+Speed up the eval run by reusing one database connection
+Add a retry when the model returns a reply that is not valid JSON
+Make the chunk size configurable for the ingest command
+Add a request id to every log line so one request can be followed
+Explain in the README how to run the eval against a local database
+Add a check that the corpus files are all covered by the golden set
+Add a rate limit note to the README for the free tier
+Propose an issue that documents the proposal lifecycle in one diagram
+Add a test for an empty goal being rejected with 422
+Make the audit log record the model that answered
+Add a script that prints the cost of one proposal from the logs
+Propose an issue that adds a changelog file for the API
+Add a timeout to the speech endpoint so a slow model cannot hang a request
+Add a test that /documents never returns another user's files
+Make the refusal gate fire before the model call when no chunk is close enough
+Add a health endpoint that also reports the queue depth
