@@ -298,8 +298,21 @@ def test_text_in_a_retrieved_excerpt_cannot_change_the_repo() -> None:
     ],
 )
 def test_an_unreadable_reply_is_a_provider_error(reply: str) -> None:
+    # One retry happens first, so the model has to say the unreadable thing twice.
     with pytest.raises(ProviderError):
-        run(ScriptedProvider(reply))
+        run(ScriptedProvider(reply, repeat_last=True))
+
+
+def test_an_unreadable_reply_is_retried_once_and_the_run_goes_on() -> None:
+    provider = ScriptedProvider("{not json", finish())
+
+    result = run(provider)
+
+    assert result.proposal.repo == REPO
+    assert len(provider.messages) == 2
+    # The second prompt carries what the model sent, so it can correct itself.
+    assert "could not be read" in provider.messages[1]
+    assert "{not json" in provider.messages[1]
 
 
 def test_a_reply_wrapped_in_a_code_fence_is_read_too() -> None:

@@ -44,8 +44,9 @@ from python_ai.agent import (
     ToolCall,
     build_prompt,
     clip,
-    parse_turn,
+    complete_turn,
 )
+from python_ai import observability
 from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl
 from python_ai.llm import LLMProvider, ProviderTimeout
 from python_ai.mcp_server import (
@@ -125,7 +126,7 @@ async def plan(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """Ask the model for its next turn."""
     run = _context(config)
     prompt = build_prompt(run.goal, run.repo, run.specs, state["trace"])
-    turn = parse_turn(run.provider.complete(prompt))
+    turn = complete_turn(run.provider, prompt)
     return {"steps": state["steps"] + 1, "turn": turn}
 
 
@@ -137,10 +138,19 @@ async def tool(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         raise RuntimeError("the tool node ran without a tool call")
     number = state["steps"]
     logger.info("agent step=%d tool=%s", number, call.tool if call.tool in run.tool_names else "unknown")
-    if call.tool not in run.tool_names:
-        observation = unknown_tool_message(run.tool_names)
-    else:
-        observation = await _call_tool(run.client, call)
+    spec = next((item for item in run.specs if item.name == call.tool), None)
+    # The span is a sibling of the model call, not its child: model latency and
+    # tool latency stay separate numbers in the trace.
+    with observability.tool_span(call.tool, spec.description if spec else "", call.args) as span:
+        if call.tool not in run.tool_names:
+            observation = unknown_tool_message(run.tool_names)
+        else:
+            try:
+                observation = await _call_tool(run.client, call)
+            except Exception as exc:
+                observability.record_failure(span, exc)
+                raise
+        observability.set_tool_result(span, observation)
     step = TraceStep(step=number, thought=call.thought, tool=call.tool, args=call.args, observation=observation)
     return {"trace": [*state["trace"], step]}
 
@@ -254,7 +264,11 @@ def run_agent_graph(
     StepLimitReached if the model never gives one, and ToolFailure if the tool
     server breaks.
     """
-    return asyncio.run(_run(goal, user, repo, provider, connect))
+    observability.begin_agent_run(user)
+    try:
+        return asyncio.run(_run(goal, user, repo, provider, connect))
+    finally:
+        observability.end_agent_run()
 
 
 async def _run(goal: str, user: str, repo: str, provider: LLMProvider, connect: ClientFactory) -> AgentResult:

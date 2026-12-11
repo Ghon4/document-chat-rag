@@ -35,6 +35,15 @@ MAX_THOUGHT_CHARS = 2000
 MAX_TOOL_NAME_CHARS = 100
 
 FINAL_OBSERVATION = "Final proposal submitted."
+
+# What the model is told when its last reply could not be read. It gets the
+# reply back so it can see what it sent, and one more try.
+RETRY_NOTE = (
+    "\n\nYour last reply could not be read: it has to be one JSON object and "
+    "nothing else, either a tool call or the final proposal. Here it is again, "
+    "then send a corrected reply.\n"
+)
+MAX_RETRY_ECHO_CHARS = 2000
 CUT_NOTE = "\n[cut: this observation was too long]"
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
@@ -84,6 +93,22 @@ def parse_turn(text: str) -> ToolCall | FinalProposal:
         raise ProviderError("The language model returned an invalid reply.") from None
 
 
+def complete_turn(provider: LLMProvider, prompt: str) -> ToolCall | FinalProposal:
+    """Read one turn, asking once more when the model's reply cannot be read.
+
+    The second call carries the unreadable reply and what was wrong with it, so
+    the model can correct itself instead of the whole run being lost. A second
+    unreadable reply is a real failure and raises ProviderError.
+    """
+    reply = provider.complete(prompt)
+    try:
+        return parse_turn(reply)
+    except ProviderError:
+        logger.warning("agent retrying after an unreadable turn from the model")
+        echo = reply[:MAX_RETRY_ECHO_CHARS]
+        return parse_turn(provider.complete(prompt + RETRY_NOTE + echo))
+
+
 def build_prompt(goal: str, repo: str, tools: Sequence[ToolSpec], trace: list[TraceStep]) -> str:
     """The one message sent each turn: the rules, the tools, the goal, then the steps so far."""
     tool_lines = "\n".join(f"- {tool.name}({tool.signature}): {tool.description}" for tool in tools)
@@ -127,7 +152,7 @@ def run_agent(
     trace: list[TraceStep] = []
     for number in range(1, MAX_AGENT_STEPS + 1):
         prompt = build_prompt(goal, repo, [tool.spec for tool in tools.values()], trace)
-        turn = parse_turn(provider.complete(prompt))
+        turn = complete_turn(provider, prompt)
         if isinstance(turn, FinalProposal):
             proposal = check_proposal(turn, repo)
             trace.append(

@@ -19,6 +19,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from python_ai import observability
 from python_ai.llm import (
     LLMError,
     LLMProvider,
@@ -64,11 +65,13 @@ class _Message(BaseModel):
 
 class _Choice(BaseModel):
     message: _Message
+    finish_reason: str | None = None
 
 
 class _Completion(BaseModel):
     choices: list[_Choice] = Field(min_length=1)
     usage: _Usage | None = None
+    model: str | None = None
 
 
 class _EmbeddingItem(BaseModel):
@@ -168,7 +171,12 @@ class GeminiProvider(LLMProvider):
     def complete(self, message: str) -> str:
         self._require_key()
         payload = self._payload(message)
+        # The span carries the prompt, the reply and what the call cost in
+        # tokens, so one model call is readable in Sentry on its own.
+        with observability.chat_span(self._settings.model, message) as span:
+            return self._complete(payload, span)
 
+    def _complete(self, payload: dict[str, object], span: object) -> str:
         started = time.monotonic()
         deadline = started + self._total_limit
 
@@ -180,8 +188,9 @@ class GeminiProvider(LLMProvider):
         if sent.response is None:
             self._log("llm call failed", started, sent.attempts, status=sent.status)
             assert sent.failure is not None
+            observability.record_failure(span, sent.failure)
             raise sent.failure
-        return self._read_reply(sent.response, started, sent.attempts)
+        return self._read_reply(sent.response, started, sent.attempts, span=span)
 
     def transcribe(self, clip: bytes, mime: str) -> str:
         """Return what was said in the recording, as one line of plain text.
@@ -482,12 +491,17 @@ class GeminiProvider(LLMProvider):
         response: httpx.Response,
         started: float,
         attempts: int,
+        *,
+        span: object | None = None,
     ) -> str:
         try:
             completion = _Completion.model_validate_json(response.content)
         except ValidationError:
             self._log("llm call unreadable", started, attempts, status=response.status_code)
-            raise ProviderError("The language model returned an unreadable reply.") from None
+            failure = ProviderError("The language model returned an unreadable reply.")
+            if span is not None:
+                observability.record_failure(span, failure)
+            raise failure from None
 
         usage = completion.usage or _Usage()
         self._log(
@@ -498,7 +512,18 @@ class GeminiProvider(LLMProvider):
             completion_tokens=usage.completion_tokens,
             total_tokens=usage.total_tokens,
         )
-        return completion.choices[0].message.content
+        choice = completion.choices[0]
+        if span is not None:
+            observability.set_reply(
+                span,
+                model=completion.model or self._settings.model,
+                text=choice.message.content,
+                prompt_tokens=usage.prompt_tokens,
+                completion_tokens=usage.completion_tokens,
+                total_tokens=usage.total_tokens,
+                finish_reason=choice.finish_reason,
+            )
+        return choice.message.content
 
     def _log(
         self,

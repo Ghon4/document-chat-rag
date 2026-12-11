@@ -36,6 +36,7 @@ from python_ai.db import DatabaseUnavailable, MissingDatabaseUrl, load_db_settin
 from python_ai.db import connect as connect_database
 from python_ai.documents import DocumentLister, list_from_database
 from python_ai.github_client import GitHubIssueClient, IssueCreator
+from python_ai.observability import init_sentry
 from python_ai.llm import (
     LLMError,
     LLMProvider,
@@ -78,6 +79,10 @@ from python_ai.voice import ClipError, read_clip
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Started before the app so the FastAPI integration is in place for the
+# first request. Without SENTRY_DSN this is a no-op.
+init_sentry()
 
 app = FastAPI(title="python-ai", version="0.1.0")
 
